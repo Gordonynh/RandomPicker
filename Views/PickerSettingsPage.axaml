@@ -71,41 +71,62 @@
                 </controls:SettingsExpander.Footer>
             </controls:SettingsExpander>
 
-            <ci:IconText Glyph="&#xE8FD;" Text="个人权重" Margin="0 12 0 2"/>
-            <ItemsControl ItemsSource="{Binding PersonWeightRows}"
-                          IsVisible="{Binding HasPersonWeights}">
-                <ItemsControl.ItemTemplate>
-                    <DataTemplate>
-                        <Grid ColumnDefinitions="*,220,Auto" Margin="0 2">
-                            <TextBlock Grid.Column="0" Text="{Binding Name}"
-                                       VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
-                            <Slider Grid.Column="1" Minimum="0" Maximum="10"
-                                    VerticalAlignment="Center"
-                                    Value="{Binding Weight, Mode=TwoWay}"/>
-                            <TextBlock Grid.Column="2" Text="{Binding WeightText}"
-                                       MinWidth="44" TextAlignment="Right" VerticalAlignment="Center"/>
-                        </Grid>
-                    </DataTemplate>
-                </ItemsControl.ItemTemplate>
-            </ItemsControl>
+            <controls:SettingsExpander IconSource="{ci:FluentIconSource &#xE8FD;}"
+                                       Header="权重明细"
+                                       Description="展开后逐人、逐组调整。权重是相对值，0 表示不会抽到。"
+                                       IsExpanded="False">
+                <controls:SettingsExpander.Footer>
+                    <Button Click="OnResetWeights">
+                        <ci:IconText Glyph="&#xE777;" Text="一键重置"/>
+                    </Button>
+                </controls:SettingsExpander.Footer>
+                <controls:SettingsExpanderItem>
+                    <StackPanel Spacing="4" Margin="0 4" HorizontalAlignment="Stretch">
+                        <StackPanel Spacing="2" IsVisible="{Binding HasPersonWeights}">
+                            <TextBlock Text="个人" FontWeight="SemiBold"/>
+                            <ItemsControl ItemsSource="{Binding PersonWeightRows}">
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate>
+                                        <Grid ColumnDefinitions="*,220,Auto" Margin="0 2">
+                                            <TextBlock Grid.Column="0" Text="{Binding Name}"
+                                                       VerticalAlignment="Center"
+                                                       TextTrimming="CharacterEllipsis"/>
+                                            <Slider Grid.Column="1" Minimum="0" Maximum="10"
+                                                    VerticalAlignment="Center"
+                                                    Value="{Binding Weight, Mode=TwoWay}"/>
+                                            <TextBlock Grid.Column="2" Text="{Binding WeightText}"
+                                                       MinWidth="44" TextAlignment="Right"
+                                                       VerticalAlignment="Center"/>
+                                        </Grid>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                        </StackPanel>
 
-            <ci:IconText Glyph="&#xE716;" Text="小组权重" Margin="0 12 0 2"/>
-            <ItemsControl ItemsSource="{Binding GroupWeightRows}"
-                          IsVisible="{Binding HasGroupWeights}">
-                <ItemsControl.ItemTemplate>
-                    <DataTemplate>
-                        <Grid ColumnDefinitions="*,220,Auto" Margin="0 2">
-                            <TextBlock Grid.Column="0" Text="{Binding Name}"
-                                       VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
-                            <Slider Grid.Column="1" Minimum="0" Maximum="10"
-                                    VerticalAlignment="Center"
-                                    Value="{Binding Weight, Mode=TwoWay}"/>
-                            <TextBlock Grid.Column="2" Text="{Binding WeightText}"
-                                       MinWidth="44" TextAlignment="Right" VerticalAlignment="Center"/>
-                        </Grid>
-                    </DataTemplate>
-                </ItemsControl.ItemTemplate>
-            </ItemsControl>
+                        <StackPanel Spacing="2" IsVisible="{Binding HasGroupWeights}"
+                                    Margin="0 8 0 0">
+                            <TextBlock Text="小组" FontWeight="SemiBold"/>
+                            <ItemsControl ItemsSource="{Binding GroupWeightRows}">
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate>
+                                        <Grid ColumnDefinitions="*,220,Auto" Margin="0 2">
+                                            <TextBlock Grid.Column="0" Text="{Binding Name}"
+                                                       VerticalAlignment="Center"
+                                                       TextTrimming="CharacterEllipsis"/>
+                                            <Slider Grid.Column="1" Minimum="0" Maximum="10"
+                                                    VerticalAlignment="Center"
+                                                    Value="{Binding Weight, Mode=TwoWay}"/>
+                                            <TextBlock Grid.Column="2" Text="{Binding WeightText}"
+                                                       MinWidth="44" TextAlignment="Right"
+                                                       VerticalAlignment="Center"/>
+                                        </Grid>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                        </StackPanel>
+                    </StackPanel>
+                </controls:SettingsExpanderItem>
+            </controls:SettingsExpander>
 
             <Separator Margin="0 12 0 4"/>
             <ci:IconText Glyph="&#xE722;" Text="拍照抽人" Margin="0 0 0 4"/>

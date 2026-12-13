@@ -213,6 +213,21 @@ public partial class PickerSettingsPage : SettingsPageBase, INotifyPropertyChang
         });
     }
 
+    /// <summary>
+    /// 一键把所有个人/小组权重恢复成默认值 1。
+    /// </summary>
+    /// <remarks>
+    /// 直接清空两个字典，而不是逐个写 1——<c>SetWeight</c> 本来就会把等于默认值的条目删掉，
+    /// 清空后配置里也不会留下冗余项。
+    /// </remarks>
+    private void OnResetWeights(object? sender, RoutedEventArgs e)
+    {
+        Settings.PersonWeights.Clear();
+        Settings.GroupWeights.Clear();
+        RebuildWeightRows();
+        _service?.SaveSettings();
+    }
+
     #endregion
 
     #region 摄像头
