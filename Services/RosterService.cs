@@ -206,12 +206,13 @@ public class RosterService : IDisposable
         if (name.Length == 0 ||
             !double.TryParse(match.Groups[2].Value, NumberStyles.Float,
                 CultureInfo.InvariantCulture, out var weight) ||
-            !double.IsFinite(weight) || weight <= 0)
+            !double.IsFinite(weight) || weight < 0)
         {
             return new RosterEntry(line, 1.0);
         }
 
-        return new RosterEntry(name, Math.Clamp(weight, 0.01, 999));
+        // *0 表示「不参与抽选」（取自 #3）。
+        return new RosterEntry(name, weight == 0 ? 0 : Math.Clamp(weight, 0.01, 999));
     }
 
     private void StartWatching()
@@ -280,7 +281,16 @@ public class RosterService : IDisposable
             return [];
         }
 
-        count = Math.Min(count, _entries.Count);
+        // 一批里不重复，所以最多抽「能参与抽选的人数」个（权重 0 的不算，全是 0 时按全体）。
+        var eligibleCount = _entries.Count(x => settings.GetWeight(x.Name, x.Weight) > 0);
+        count = Math.Min(count, eligibleCount > 0 ? eligibleCount : _entries.Count);
+
+        // 老配置只有「上一次抽到谁」，没有最近几次的记录：补一条，升级后第一抽照样避开他。
+        if (settings.RecentPicks.Count == 0 && !string.IsNullOrEmpty(settings.LastPicked))
+        {
+            settings.RecentPicks.Add(settings.LastPicked);
+        }
+
         var drawn = new HashSet<string>(settings.DrawnThisRound, StringComparer.Ordinal);
         var pool = BuildCandidates(settings, drawn);
         var result = new List<string>(count);
@@ -307,6 +317,7 @@ public class RosterService : IDisposable
             result.Add(picked.Name);
             // 逐次更新，新一轮第一抽才会回避刚刚抽到的这个人，而不是上一轮最后一个。
             settings.LastPicked = picked.Name;
+            Remember(settings.RecentPicks, picked.Name);
             pool.RemoveAll(x => string.Equals(x.Name, picked.Name, StringComparison.Ordinal));
             if (settings.Mode == PickMode.NoRepeat)
             {
@@ -325,17 +336,24 @@ public class RosterService : IDisposable
     /// <summary>按当前模式算出这一抽的候选池。<paramref name="drawn"/> 是可变的本轮记录。</summary>
     private List<RosterEntry> BuildCandidates(PickerSettings settings, HashSet<string> drawn)
     {
+        // 权重 0 的人不参与抽选。全员都是 0 时没法抽，退回全体，免得抽选键什么都不做。
+        var eligible = _entries.Where(x => settings.GetWeight(x.Name, x.Weight) > 0).ToList();
+        if (eligible.Count == 0)
+        {
+            eligible = [.. _entries];
+        }
+
         if (settings.Mode == PickMode.NoRepeat)
         {
             // 本轮没抽过的人。抽完一轮就清空重来。
-            var remaining = _entries.Where(x => !drawn.Contains(x.Name)).ToList();
+            var remaining = eligible.Where(x => !drawn.Contains(x.Name)).ToList();
             if (remaining.Count > 0)
             {
                 return remaining;
             }
 
             drawn.Clear();
-            remaining = [.. _entries];
+            remaining = [.. eligible];
 
             // 新一轮的第一抽回避上一轮最后一个人，免得看起来像「连着抽到同一个」。
             if (remaining.Count > 1 && settings.LastPicked is { } last)
@@ -346,14 +364,42 @@ public class RosterService : IDisposable
             return remaining;
         }
 
-        // 纯随机模式：只回避和上一次同一个人。
-        var pool = _entries.ToList();
-        if (settings.LastPicked is { } previous)
+        // 纯随机模式：全体都在池子里，最近抽过的人在 WeightedPick 里降权（上一次的权重为 0）。
+        return eligible;
+    }
+
+    /// <summary>「随机抽选」模式记住最近几个人。</summary>
+    public const int RecencyMemory = 4;
+
+    /// <summary>
+    /// 最近抽过的人的降权系数：上一次 0（不会连着抽到同一个），再往前 0.5、0.25、0.125，更早的不降权。
+    /// </summary>
+    /// <remarks>
+    /// 取自 ElofHew 的 #4（他模拟过：30 人抽 12 次，「某人被抽 3 次以上」的概率从 19% 降到 4%）。
+    /// 这里乘在名单权重上，不改写老师设的权重。
+    /// </remarks>
+    internal static double RecencyFactor(IReadOnlyList<string> recent, string name)
+    {
+        for (var i = 0; i < recent.Count && i < RecencyMemory; i++)
         {
-            pool.RemoveAll(x => string.Equals(x.Name, previous, StringComparison.Ordinal));
+            if (string.Equals(recent[i], name, StringComparison.Ordinal))
+            {
+                return i == 0 ? 0 : Math.Pow(0.5, i);
+            }
         }
 
-        return pool.Count > 0 ? pool : [.. _entries];
+        return 1.0;
+    }
+
+    /// <summary>把刚抽到的名字放到最近记录的最前面，超出长度的丢掉。</summary>
+    private static void Remember(List<string> recent, string name)
+    {
+        recent.RemoveAll(x => string.Equals(x, name, StringComparison.Ordinal));
+        recent.Insert(0, name);
+        if (recent.Count > RecencyMemory)
+        {
+            recent.RemoveRange(RecencyMemory, recent.Count - RecencyMemory);
+        }
     }
 
     /// <summary>按权重在候选池里抽一个。权重全部无效时退回等概率。</summary>
@@ -370,6 +416,11 @@ public class RosterService : IDisposable
         {
             var entry = candidates[i];
             weights[i] = settings.GetWeight(entry.Name, entry.Weight);
+            if (settings.Mode != PickMode.NoRepeat)
+            {
+                weights[i] *= RecencyFactor(settings.RecentPicks, entry.Name);
+            }
+
             total += weights[i];
         }
 
@@ -401,6 +452,7 @@ public class RosterService : IDisposable
         // 喵~防御：和 Pick 一样，设置对象不允许为 null，早报错比晚报错好定位。
         ArgumentNullException.ThrowIfNull(settings);
         settings.DrawnThisRound.Clear();
+        settings.RecentPicks.Clear();
     }
 
     /// <summary>本轮还剩多少人没抽到。</summary>
@@ -414,7 +466,14 @@ public class RosterService : IDisposable
             return _names.Count;
         }
 
-        return Math.Max(0, _names.Count - _names.Count(x =>
+        // 权重 0 的人不参与抽选，也不算进「本轮还剩」。
+        var eligible = _entries.Where(x => settings.GetWeight(x.Name, x.Weight) > 0).Select(x => x.Name).ToList();
+        if (eligible.Count == 0)
+        {
+            eligible = [.. _names];
+        }
+
+        return Math.Max(0, eligible.Count - eligible.Count(x =>
             settings.DrawnThisRound.Contains(x, StringComparer.Ordinal)));
     }
 

@@ -31,7 +31,7 @@ public sealed class RosterProfile
 /// </summary>
 public enum PickMode
 {
-    /// <summary>每次都从全部名单里抽，只回避「和上一次同一个人」。</summary>
+    /// <summary>每次都从全部名单里抽；上一个人不会连着被抽到，最近抽过的几个人降权。</summary>
     Random,
 
     /// <summary>抽到的人本轮不再出现，抽完一轮自动重新开始。</summary>
@@ -161,8 +161,31 @@ public class PickerSettings
     /// <summary>本轮已抽名单的底层存储，永远不会是 null。</summary>
     private List<string> _drawnThisRound = new();
 
-    /// <summary>上一次抽到的人，用于「随机抽选」模式回避连抽同一个。</summary>
+    /// <summary>
+    /// 圆钮下面那行小字是否显示人数（取自 ElofHew 的 #4）。
+    /// </summary>
+    /// <remarks>
+    /// 关掉之后只显示当前抽法（「随机」「不重复」「抽组」），给嫌桌面上数字一直在变碍眼的人用。
+    /// 拍照、混合、名单为空这几种提示不受影响。
+    /// </remarks>
+    public bool ShowPickerCount { get; set; } = true;
+
+    /// <summary>上一次抽到的人。不重复模式开新一轮时用它避开「连着两次抽到同一个人」。</summary>
     public string? LastPicked { get; set; }
+
+    /// <summary>
+    /// 最近抽到的几个人，<b>最近的排最前</b>。「随机抽选」（放回）模式按它降权，
+    /// 见 <c>RosterService.RecencyFactor</c>。长度封顶 <c>RosterService.RecencyMemory</c>。
+    /// </summary>
+    /// <remarks>做法取自 ElofHew 的 #4。</remarks>
+    public List<string> RecentPicks
+    {
+        get => _recentPicks;
+        // 和 DrawnThisRound 一样：配置被手改成 null 时兜底成空列表。
+        set => _recentPicks = value ?? new List<string>();
+    }
+
+    private List<string> _recentPicks = new();
 
     #region 多份名单 / 小组抽选
 
@@ -540,16 +563,20 @@ public class PickerSettings
             return 1.0;
         }
 
+        // 权重 0 表示「不参与抽选」（取自 kevin-steve772 的 #3），所以 0 也是有效值。
         if (NameWeights.TryGetValue(name, out var overrideWeight) &&
-            double.IsFinite(overrideWeight) && overrideWeight > 0)
+            double.IsFinite(overrideWeight) && overrideWeight >= 0)
         {
             return overrideWeight;
         }
 
-        return double.IsFinite(inlineWeight) && inlineWeight > 0 ? inlineWeight : 1.0;
+        return double.IsFinite(inlineWeight) && inlineWeight >= 0 ? inlineWeight : 1.0;
     }
 
-    /// <summary>设置某个名字的权重覆盖值；传 null 或非正数表示删掉覆盖，回落到名单里写的权重。</summary>
+    /// <summary>
+    /// 设置某个名字的权重覆盖值。传 0 表示这个人不参与抽选；传 null 或负数表示删掉覆盖，
+    /// 回落到名单里写的权重。
+    /// </summary>
     public void SetWeight(string name, double? weight)
     {
         if (string.IsNullOrEmpty(name))
@@ -557,13 +584,13 @@ public class PickerSettings
             return;
         }
 
-        if (weight is null || !double.IsFinite(weight.Value) || weight.Value <= 0)
+        if (weight is null || !double.IsFinite(weight.Value) || weight.Value < 0)
         {
             NameWeights.Remove(name);
             return;
         }
 
-        NameWeights[name] = Math.Round(Math.Clamp(weight.Value, 0.01, 999), 2);
+        NameWeights[name] = weight.Value == 0 ? 0 : Math.Round(Math.Clamp(weight.Value, 0.01, 999), 2);
     }
 
     /// <summary>清掉所有权重覆盖。</summary>

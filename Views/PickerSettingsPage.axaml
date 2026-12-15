@@ -149,6 +149,14 @@
                 </controls:SettingsExpander.Footer>
             </controls:SettingsExpander>
 
+            <controls:SettingsExpander IconSource="{ci:FluentIconSource &#xE8EF;}"
+                                       Header="圆钮上显示人数"
+                                       Description="关掉后圆钮下面只写当前抽法（随机 / 不重复 / 抽组），不再显示「本轮还剩几人」。">
+                <controls:SettingsExpander.Footer>
+                    <ToggleSwitch IsChecked="{Binding ShowPickerCount, Mode=TwoWay}"/>
+                </controls:SettingsExpander.Footer>
+            </controls:SettingsExpander>
+
             <controls:SettingsExpander IconSource="{ci:FluentIconSource &#xE7EE;}"
                                        Header="闲置时自动变淡"
                                        Description="{Binding IdleDimSummary}">
@@ -622,7 +630,7 @@
             <ci:IconText Glyph="&#xE8D5;" Text="名单权重" Margin="0 0 0 4"/>
 
             <TextBlock Classes="l-instructive" TextWrapping="Wrap"
-                       Text="权重越大越容易被抽中。名单文件里写「张三 *3」也能加权；这里填的值优先。留空即恢复名单里写的权重，关掉总开关则所有人等概率。"/>
+                       Text="权重越大越容易被抽中，拖到 0 表示这个人不参与抽选。名单文件里写「张三 *3」也能加权（「*0」同样表示不抽）；这里填的值优先。点右侧按钮恢复名单里写的权重，关掉总开关则所有人等概率。"/>
 
             <controls:SettingsExpander IconSource="{ci:FluentIconSource &#xE8D5;}"
                                        Header="启用权重"
@@ -657,7 +665,7 @@
                                            VerticalAlignment="Center" Margin="6 0 8 0"
                                            TextTrimming="CharacterEllipsis"
                                            ToolTip.Tip="{Binding Name}"/>
-                                <Slider Grid.Column="2" Minimum="0.1" Maximum="10.0"
+                                <Slider Grid.Column="2" Minimum="0" Maximum="10.0"
                                         TickFrequency="0.1" IsSnapToTickEnabled="True"
                                         VerticalAlignment="Center"
                                         Value="{Binding WeightValue, Mode=TwoWay}"/>

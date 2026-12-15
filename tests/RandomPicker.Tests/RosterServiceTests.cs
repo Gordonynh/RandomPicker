@@ -352,6 +352,87 @@ public sealed class RosterServiceTests : IDisposable
         Assert.NotEqual(first, second);
     }
 
+    [Fact]
+    public void RecencyFactor_FollowsHalvingScheme()
+    {
+        // 最近的排最前：上一次 0，再往前 0.5、0.25、0.125，更早的不降权。
+        var recent = new List<string> { "甲", "乙", "丙", "丁" };
+        Assert.Equal(0, RosterService.RecencyFactor(recent, "甲"));
+        Assert.Equal(0.5, RosterService.RecencyFactor(recent, "乙"));
+        Assert.Equal(0.25, RosterService.RecencyFactor(recent, "丙"));
+        Assert.Equal(0.125, RosterService.RecencyFactor(recent, "丁"));
+        Assert.Equal(1.0, RosterService.RecencyFactor(recent, "戊"));
+    }
+
+    [Fact]
+    public void RandomMode_RecentPicksAreCappedAndMostRecentFirst()
+    {
+        WriteRoster("甲", "乙", "丙", "丁", "戊", "己");
+        using var roster = CreateRoster();
+        var settings = new PickerSettings { Mode = PickMode.Random };
+
+        for (var i = 0; i < 20; i++)
+        {
+            var name = roster.Pick(settings);
+            Assert.Equal(name, settings.RecentPicks[0]);
+            Assert.True(settings.RecentPicks.Count <= RosterService.RecencyMemory);
+            Assert.Equal(settings.RecentPicks.Count, settings.RecentPicks.Distinct().Count());
+        }
+    }
+
+    [Fact]
+    public void RandomMode_OldConfigWithOnlyLastPicked_StillAvoidsThatName()
+    {
+        // 老配置只有 LastPicked；两个人的名单下，下一抽一定是另一个人。
+        WriteRoster("张三", "李四");
+        using var roster = CreateRoster();
+        var settings = new PickerSettings { Mode = PickMode.Random, LastPicked = "张三" };
+
+        Assert.Equal("李四", roster.Pick(settings));
+    }
+
+    [Fact]
+    public void ZeroWeight_IsNeverPicked_InBothModes()
+    {
+        WriteRoster("张三", "李四 *0", "王五");
+        using var roster = CreateRoster();
+
+        foreach (var mode in new[] { PickMode.Random, PickMode.NoRepeat })
+        {
+            var settings = new PickerSettings { Mode = mode };
+            for (var i = 0; i < 40; i++)
+            {
+                Assert.NotEqual("李四", roster.Pick(settings));
+            }
+        }
+    }
+
+    [Fact]
+    public void ZeroWeightOverride_ExcludesFromRoundCount()
+    {
+        WriteRoster("张三", "李四", "王五");
+        using var roster = CreateRoster();
+        var settings = new PickerSettings { Mode = PickMode.NoRepeat };
+        settings.SetWeight("王五", 0);
+
+        Assert.Equal(0, settings.GetWeight("王五"));
+        Assert.Equal(2, roster.RemainingInRound(settings));
+        var picked = roster.PickMany(settings, 3);
+        Assert.Equal(2, picked.Count);
+        Assert.DoesNotContain("王五", picked);
+    }
+
+    [Fact]
+    public void AllZeroWeights_FallBackToWholeRoster()
+    {
+        // 全员都是 0 时不让抽选键失灵，退回全体。
+        WriteRoster("张三 *0", "李四 *0");
+        using var roster = CreateRoster();
+        var settings = new PickerSettings { Mode = PickMode.Random };
+
+        Assert.NotNull(roster.Pick(settings));
+    }
+
     #endregion
 
     #region 文件变化

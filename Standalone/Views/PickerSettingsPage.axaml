@@ -151,6 +151,14 @@
                 </controls:SettingsExpander.Footer>
             </controls:SettingsExpander>
 
+            <controls:SettingsExpander IconSource="{ci:FluentIconSource &#xE8EF;}"
+                                       Header="圆钮上显示人数"
+                                       Description="关掉后圆钮下面只写当前抽法（随机 / 不重复 / 抽组），不再显示「本轮还剩几人」。">
+                <controls:SettingsExpander.Footer>
+                    <ToggleSwitch IsChecked="{Binding ShowPickerCount, Mode=TwoWay}"/>
+                </controls:SettingsExpander.Footer>
+            </controls:SettingsExpander>
+
             <controls:SettingsExpander IconSource="{ci:FluentIconSource &#xE7EE;}"
                                        Header="闲置时自动变淡"
                                        Description="{Binding IdleDimSummary}">

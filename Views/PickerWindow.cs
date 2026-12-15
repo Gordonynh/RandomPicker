@@ -301,6 +301,17 @@ public class PickerWindow : Window
             return;
         }
 
+        if (!_settings.ShowPickerCount)
+        {
+            _counter.Text = _settings.Mode switch
+            {
+                PickMode.Group => "抽组",
+                PickMode.NoRepeat => "不重复",
+                _ => "随机"
+            };
+            return;
+        }
+
         if (_settings.Mode == PickMode.Group)
         {
             var groups = GroupService.GroupCount(total, _settings.GroupSize);
@@ -388,6 +399,7 @@ public class PickerWindow : Window
         _idle = false;
         NoteActivity();
         ApplyOpacity();
+        RefreshCounter();
 
         // 「闲置变淡」和「闲置后还原位置」共用一个计时器。
         // 判定时间填 0 就是总闸：连计时器都不起，两个功能一起关掉。

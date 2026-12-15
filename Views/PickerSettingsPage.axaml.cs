@@ -61,13 +61,13 @@ public sealed class WeightRow : INotifyPropertyChanged
         ? "默认 1"
         : $"名单 *{_inlineWeight.ToString("G", CultureInfo.InvariantCulture)}";
 
-    /// <summary>滑条绑定的权重值（0.1 ~ 10）。拖完立刻写盘。</summary>
+    /// <summary>滑条绑定的权重值（0 ~ 10，0 表示不参与抽选）。拖完立刻写盘。</summary>
     public double WeightValue
     {
         get => _settings.GetWeight(Name, _inlineWeight);
         set
         {
-            value = Math.Round(Math.Clamp(value, 0.1, 10.0), 2);
+            value = Math.Round(Math.Clamp(value, 0, 10.0), 2);
             if (Math.Abs(value - _settings.GetWeight(Name, _inlineWeight)) < 0.005)
             {
                 return;
@@ -80,8 +80,9 @@ public sealed class WeightRow : INotifyPropertyChanged
     }
 
     /// <summary>当前生效的权重，显示用。和 <see cref="WeightValue"/> 同步刷新。</summary>
-    public string WeightText => _settings.GetWeight(Name, _inlineWeight)
-        .ToString("F2", CultureInfo.InvariantCulture);
+    public string WeightText => _settings.GetWeight(Name, _inlineWeight) is var w && w == 0
+        ? "不抽"
+        : w.ToString("F2", CultureInfo.InvariantCulture);
 
     /// <summary>删掉本行的覆盖值，回落到名单文件里写的权重。</summary>
     public void Reset()
@@ -312,6 +313,18 @@ public partial class PickerSettingsPage : SettingsPageBase, INotifyPropertyChang
     }
 
     public string FloatingOpacityText => $"{Settings.FloatingWindowOpacity * 100:0}%";
+
+    /// <summary>圆钮上是否显示人数；关掉只显示抽法。</summary>
+    public bool ShowPickerCount
+    {
+        get => Settings.ShowPickerCount;
+        set
+        {
+            Settings.ShowPickerCount = value;
+            Save();
+            _service?.ApplyWindowAppearance();
+        }
+    }
 
     /// <summary>是否启用闲置自动变淡。</summary>
     public bool IdleDimEnabled
