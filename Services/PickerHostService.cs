@@ -984,7 +984,7 @@ public class PickerHostService : IHostedService
     {
         var set = new HashSet<string>(StringComparer.Ordinal);
         foreach (var part in (text ?? string.Empty).Split(
-                     [',', '，', ';', '；', '\n', '\r'], StringSplitOptions.RemoveEmptyEntries))
+                     new[] { ',', '，', ';', '；', '\n', '\r' }, StringSplitOptions.RemoveEmptyEntries))
         {
             if (TimeSpan.TryParse(part.Trim(), out var t) &&
                 t >= TimeSpan.Zero && t < TimeSpan.FromDays(1))
