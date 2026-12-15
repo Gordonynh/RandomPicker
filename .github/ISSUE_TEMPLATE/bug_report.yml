@@ -13,8 +13,8 @@ body:
     id: what-happened
     attributes:
       label: 发生了什么
-      description: 现象是什么？屏幕中央弹的是什么、悬浮球上那行字对不对，都可以写。
-      placeholder: 选了「抽 2 个组」，结果屏幕中央弹出的是同一个组两次。
+      description: 现象是什么？屏幕中央弹的是什么、圆钮上那行字对不对，都可以写。
+      placeholder: 名单抽人时，同一个人连着两次被抽中。
     validations:
       required: true
 
@@ -24,8 +24,8 @@ body:
       label: 复现步骤
       description: 从打开软件开始写，能稳定复现最好；只出现过一次也照实写。
       value: |
-        1. 打开 ClassIsland，悬浮球出现在屏幕上
-        2. 右键悬浮球，选择 ……
+        1. 打开 ClassIsland，悬浮窗出现在屏幕上
+        2. 右键悬浮窗，选择 ……
         3. 点击「抽一个」
         4. ……
     validations:
@@ -36,9 +36,10 @@ body:
     attributes:
       label: 当时的抽选来源
       options:
-        - 随机抽人（从名单里抽）
-        - 随机抽组
+        - 名单抽人
+        - 小组抽选
         - 拍照抽人
+        - 混合抽人
         - 和抽选无关（界面、设置、安装）
     validations:
       required: true
@@ -46,10 +47,10 @@ body:
   - type: dropdown
     id: mode
     attributes:
-      label: 抽取模式
+      label: 抽选模式
       options:
-        - 不放回
-        - 放回
+        - 本轮内不重复
+        - 随机抽选
         - 不确定
     validations:
       required: true
@@ -59,7 +60,7 @@ body:
     attributes:
       label: 插件版本
       description: 应用设置 → 插件 里能看到。
-      placeholder: 2.0.0.0
+      placeholder: 4.0.1.6
     validations:
       required: true
 
@@ -98,7 +99,7 @@ body:
       label: 截图或其他补充
       description: |
         截图直接拖进这个框就行。
-        名单相关的问贴一下 `Config/Plugins/gordon.randompicker/namelib/listN.txt` 的内容（人名可以打码）。
+        名单相关的问题贴一下插件配置目录里 `名单.txt` 的内容（人名可以打码）。
     validations:
       required: false
 
