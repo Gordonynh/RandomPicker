@@ -73,6 +73,11 @@
     <ItemGroup>
         <!-- 测试项目要直接测插件里 internal 的几何计算与抽选状态，只放开给这一个程序集。 -->
         <InternalsVisibleTo Include="ClassIsland.RandomPicker.Tests" />
+        <!-- Standalone/ 是独立版 exe 的工程，自己链接这里的源码；插件构建时不能把它扫进来。 -->
+        <Compile Remove="Standalone\**" />
+        <AvaloniaXaml Remove="Standalone\**" />
+        <None Remove="Standalone\**" />
+        <EmbeddedResource Remove="Standalone\**" />
     </ItemGroup>
 
     <ItemGroup>

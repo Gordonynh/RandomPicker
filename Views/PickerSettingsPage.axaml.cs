@@ -12,13 +12,14 @@ using Avalonia.Markup.Xaml;
 using Avalonia.Media.Imaging;
 using Avalonia.Platform.Storage;
 using Avalonia.Threading;
+using ClassIsland.RandomPicker.Models;
+using ClassIsland.RandomPicker.Services;
+#if !STANDALONE
 using ClassIsland.Core.Abstractions.Controls;
 using ClassIsland.Core.Abstractions.Services;
 using ClassIsland.Core.Attributes;
 using ClassIsland.Core.Models.Automation;
 using ClassIsland.RandomPicker.Automation;
-using ClassIsland.RandomPicker.Models;
-using ClassIsland.RandomPicker.Services;
 using ClassIsland.Shared;
 using ClassIsland.Shared.Models.Automation;
 using Microsoft.Extensions.DependencyInjection;
@@ -26,6 +27,7 @@ using Microsoft.Extensions.Hosting;
 using Rule = ClassIsland.Core.Models.Ruleset.Rule;
 using RuleGroup = ClassIsland.Core.Models.Ruleset.RuleGroup;
 using Ruleset = ClassIsland.Core.Models.Ruleset.Ruleset;
+#endif
 
 namespace ClassIsland.RandomPicker.Views;
 
@@ -158,8 +160,13 @@ public sealed class ContextMenuRow : INotifyPropertyChanged
 /// <b>数值类设置一律走本页的包装属性，不直接绑到 <see cref="PickerSettings"/> 上。</b>
 /// 那个类是普通 POCO，不发变更通知；直接绑的话拖完滑块旁边的数字不会跟着变。
 /// </remarks>
+#if STANDALONE
+// 独立版：同一份页面，放进程序自己的设置窗口里（见 Standalone/SettingsWindow.cs）。
+public partial class PickerSettingsPage : UserControl, INotifyPropertyChanged
+#else
 [SettingsPageInfo("gordon.randompicker", "随机抽选", "\uD83C\uDFB2", "\uD83C\uDFB2")]
 public partial class PickerSettingsPage : SettingsPageBase, INotifyPropertyChanged
+#endif
 {
     private readonly PickerHostService? _service;
 
@@ -170,12 +177,18 @@ public partial class PickerSettingsPage : SettingsPageBase, INotifyPropertyChang
 
     public PickerSettings Settings => _service?.Settings ?? new PickerSettings();
 
+#if STANDALONE
+    public PickerSettingsPage(PickerHostService service)
+    {
+        _service = service;
+#else
     public PickerSettingsPage()
     {
         _service = IAppHost.Host?.Services
             .GetServices<IHostedService>()
             .OfType<PickerHostService>()
             .FirstOrDefault();
+#endif
 
         DataContext = this;
         InitializeComponent();
@@ -1286,6 +1299,9 @@ public partial class PickerSettingsPage : SettingsPageBase, INotifyPropertyChang
     /// </remarks>
     private void OnAddSampleWorkflow(object? sender, RoutedEventArgs e)
     {
+#if STANDALONE
+        SampleSummary = "独立版没有 ClassIsland 自动化，这一项只在插件里可用。";
+#else
         var automation = IAppHost.Host?.Services.GetService<IAutomationService>();
         if (automation is null)
         {
@@ -1344,6 +1360,7 @@ public partial class PickerSettingsPage : SettingsPageBase, INotifyPropertyChang
         automation.Workflows.Add(workflow);
         automation.SaveConfig("添加随机抽选示例规则集");
         SampleSummary = "已添加。到「应用设置 → 自动化」里把行动组启用即可生效（已改成你想要的规则）。";
+#endif
     }
 
     #endregion

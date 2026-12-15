@@ -1,0 +1,91 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+    <!--
+      独立版：不依赖 ClassIsland，直接双击运行的 Windows 程序。
+
+      和插件版共用同一份源码（下面按路径链接上一级目录的文件），差异只在 STANDALONE 条件编译里：
+      没有 ClassIsland 主界面提醒；设置页放进自己的窗口；多了托盘图标和「退出」。
+
+      发布成单文件自包含 exe（不需要装 .NET）：
+        dotnet publish Standalone/RandomPicker.Standalone.csproj -c Release
+      产物：Standalone/bin/Release/net8.0-windows10.0.19041.0/win-x64/publish/RandomPicker.exe
+    -->
+
+    <PropertyGroup>
+        <OutputType>WinExe</OutputType>
+        <!-- 拍照抽人用 Windows 的 MediaCapture，需要 WinRT 投影。插件版借宿主那份，独立版自己带。 -->
+        <TargetFramework>net8.0-windows10.0.19041.0</TargetFramework>
+        <SupportedOSPlatformVersion>10.0.17763.0</SupportedOSPlatformVersion>
+        <EnableWindowsTargeting>true</EnableWindowsTargeting>
+        <Nullable>enable</Nullable>
+        <ImplicitUsings>disable</ImplicitUsings>
+        <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+        <AssemblyName>RandomPicker</AssemblyName>
+        <RootNamespace>ClassIsland.RandomPicker</RootNamespace>
+        <Version>1.1.1.0</Version>
+        <Product>随机抽选</Product>
+        <Description>桌面抽人悬浮窗（独立版）</Description>
+        <ApplicationIcon>app.ico</ApplicationIcon>
+        <ApplicationManifest>app.manifest</ApplicationManifest>
+        <DefineConstants>$(DefineConstants);STANDALONE</DefineConstants>
+        <NoWarn>$(NoWarn);CS1591;CA1416</NoWarn>
+        <AvaloniaUseCompiledBindingsByDefault>false</AvaloniaUseCompiledBindingsByDefault>
+
+        <!-- 单文件、自包含、只出 win-x64。 -->
+        <RuntimeIdentifier>win-x64</RuntimeIdentifier>
+        <SelfContained>true</SelfContained>
+        <PublishSingleFile>true</PublishSingleFile>
+        <!-- 原生库（Skia、ANGLE、onnxruntime）和人脸模型也一起塞进 exe，首次运行解压到临时目录。
+             FaceModel 按 AppContext.BaseDirectory 找 onnxruntime.dll 和模型，正好就是解压目录。 -->
+        <IncludeAllContentForSelfExtract>true</IncludeAllContentForSelfExtract>
+        <EnableCompressionInSingleFile>true</EnableCompressionInSingleFile>
+        <DebugType>embedded</DebugType>
+        <!-- 绑定走反射，不裁剪。 -->
+        <PublishTrimmed>false</PublishTrimmed>
+    </PropertyGroup>
+
+    <ItemGroup>
+        <PackageReference Include="Avalonia" Version="11.3.17" />
+        <PackageReference Include="Avalonia.Desktop" Version="11.3.17" />
+        <!-- 插件版用宿主的 FluentAvalonia 主题；独立版自己带同一个版本。 -->
+        <PackageReference Include="FluentAvaloniaUI" Version="2.4.1" />
+        <PackageReference Include="Microsoft.Extensions.Hosting.Abstractions" Version="8.0.1" />
+    </ItemGroup>
+
+    <ItemGroup>
+        <!-- 与插件版同一份 ONNX Runtime（1.20.1），仓库里自带，不走 NuGet。 -->
+        <Reference Include="Microsoft.ML.OnnxRuntime">
+            <HintPath>..\Native\Microsoft.ML.OnnxRuntime.dll</HintPath>
+        </Reference>
+        <None Include="..\Native\onnxruntime.dll" Link="onnxruntime.dll"
+              CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+        <None Include="..\Native\onnxruntime_providers_shared.dll" Link="onnxruntime_providers_shared.dll"
+              CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+        <None Include="..\Native\face_detection_yunet_2023mar.onnx" Link="face_detection_yunet_2023mar.onnx"
+              CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    </ItemGroup>
+
+    <ItemGroup>
+        <!-- 和插件版共用的源码。RandomPickerPlugin.cs、PickerNotificationProvider.cs 只属于插件，不链接。 -->
+        <Compile Include="..\Models\**\*.cs" Link="Shared\Models\%(RecursiveDir)%(Filename)%(Extension)" />
+        <Compile Include="..\Interop\**\*.cs" Link="Shared\Interop\%(RecursiveDir)%(Filename)%(Extension)" />
+        <Compile Include="..\Shared\**\*.cs" Link="Shared\Shared\%(RecursiveDir)%(Filename)%(Extension)" />
+        <!-- PickerUriService（classisland:// 协议）和 Automation/** 依赖 ClassIsland，独立版不链接。 -->
+        <Compile Include="..\Services\**\*.cs"
+                 Exclude="..\Services\PickerNotificationProvider.cs;..\Services\PickerUriService.cs"
+                 Link="Shared\Services\%(RecursiveDir)%(Filename)%(Extension)" />
+        <Compile Include="..\Views\PickerWindow.cs" Link="Shared\Views\PickerWindow.cs" />
+        <Compile Include="..\Views\RevealWindow.cs" Link="Shared\Views\RevealWindow.cs" />
+        <Compile Include="..\Views\PhotoRegionWindow.cs" Link="Shared\Views\PhotoRegionWindow.cs" />
+        <Compile Include="..\Views\PickerBusyKind.cs" Link="Shared\Views\PickerBusyKind.cs" />
+        <Compile Include="..\Views\Animations\**\*.cs" Link="Shared\Views\Animations\%(RecursiveDir)%(Filename)%(Extension)" />
+        <Compile Include="..\Views\PickerSettingsPage.axaml.cs" Link="Views\PickerSettingsPage.axaml.cs">
+            <DependentUpon>PickerSettingsPage.axaml</DependentUpon>
+        </Compile>
+    </ItemGroup>
+
+    <ItemGroup>
+        <AvaloniaResource Include="..\icon.png" Link="Assets\icon.png" />
+    </ItemGroup>
+
+</Project>

@@ -6,14 +6,16 @@ using System.Security.Cryptography;
 using System.Threading;
 using System.Threading.Tasks;
 using Avalonia.Threading;
-using ClassIsland.Core.Abstractions.Services;
-using ClassIsland.Core.Models.Notification;
 using ClassIsland.RandomPicker.Models;
 using ClassIsland.RandomPicker.Views;
+using Microsoft.Extensions.Hosting;
+#if !STANDALONE
+using ClassIsland.Core.Abstractions.Services;
+using ClassIsland.Core.Models.Notification;
 using ClassIsland.Shared;
 using ClassIsland.Shared.Enums;
 using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.Hosting;
+#endif
 
 namespace ClassIsland.RandomPicker.Services;
 
@@ -57,14 +59,21 @@ public class PickerHostService : IHostedService
     /// <summary>切换档案本身也会触发 RosterChanged，这次内容变更不必再广播一次。</summary>
     private bool _suppressRosterContentEvent;
 
+#if !STANDALONE
     /// <summary>上一条还在播的提醒。连着抽人时先把它取消掉，免得在主界面上排队堆积。</summary>
     private NotificationRequest? _lastRequest;
+#endif
 
     /// <summary>上一次广播出去的悬浮窗可见状态，避免重复触发「当隐藏/显示时」。</summary>
     private bool _lastPublishedVisible = true;
 
+#if !STANDALONE
     /// <summary>宿主的课程服务，用来判断现在是上课还是课间。可能拿不到（测试/老版本宿主）。</summary>
     private ILessonsService? _lessons;
+#else
+    /// <summary>独立版没有课表，课间相关功能（课间禁用、课间自动还原）恒不触发。</summary>
+    private readonly object? _lessons = null;
+#endif
 
     /// <summary>当前是否处于课间。由课程服务的状态事件实时更新。</summary>
     private volatile bool _onBreak;
@@ -348,8 +357,14 @@ public class PickerHostService : IHostedService
         : _roster?.RemainingInRound(_settings) ?? 0;
 
     /// <summary>插件自己所在的目录。ONNX Runtime 和人脸模型都在这儿。</summary>
+#if STANDALONE
+    // 独立版打成单文件 exe，运行时整包解压到临时目录，Assembly.Location 可能是空的；
+    // AppContext.BaseDirectory 指向的就是解压目录，模型和 onnxruntime.dll 都在那儿。
+    public static string PluginDirectory => AppContext.BaseDirectory;
+#else
     public static string PluginDirectory =>
         Path.GetDirectoryName(typeof(PickerHostService).Assembly.Location) ?? string.Empty;
+#endif
 
     /// <summary>把设置存盘。设置页改完调一下。</summary>
     public void SaveSettings() => SaveSettingsInternal();
@@ -443,6 +458,7 @@ public class PickerHostService : IHostedService
 
         // 挂上课程服务：课间禁用要实时知道现在是上课还是课间。
         // ILessonsService 取不到就不挂——闸门永远放行，等于功能没开。
+#if !STANDALONE
         _lessons = IAppHost.Host?.Services.GetService<ILessonsService>();
         if (_lessons is not null)
         {
@@ -452,6 +468,7 @@ public class PickerHostService : IHostedService
             _lessons.CurrentTimeStateChanged += OnTimeStateChanged;
             _onBreak = _lessons.CurrentState == TimeState.Breaking;
         }
+#endif
 
         // Alesco 班级要用摄像头时会发信号，收到就让出来。
         AlescoCameraSignal.Start();
@@ -494,6 +511,7 @@ public class PickerHostService : IHostedService
         _roster?.Dispose();
         _textRoster?.Dispose();
 
+#if !STANDALONE
         if (_lessons is not null)
         {
             _lessons.OnClass -= MarkNotBreaking;
@@ -502,6 +520,7 @@ public class PickerHostService : IHostedService
             _lessons.CurrentTimeStateChanged -= OnTimeStateChanged;
             _lessons = null;
         }
+#endif
 
         AlescoCameraSignal.Stop();
         // 摄像头可能还热着，一定要关掉，否则指示灯会一直亮。
@@ -571,6 +590,10 @@ public class PickerHostService : IHostedService
         _window.SkipRequested += (_, _) => RevealWindow.SkipAnimation();
         _window.SettingsChanged += (_, _) => SaveSettingsInternal();
         _window.HideRequested += (_, _) => SetFloatingWindowVisible(false);
+#if STANDALONE
+        _window.SettingsRequested += (_, _) => SettingsRequested?.Invoke(this, EventArgs.Empty);
+        _window.ExitRequested += (_, _) => ExitRequested?.Invoke(this, EventArgs.Empty);
+#endif
         _window.Show();
     }
 
@@ -623,12 +646,30 @@ public class PickerHostService : IHostedService
     /// <summary>设置页改了快捷键后，让快捷键服务重新注册（找不到服务就静默忽略）。</summary>
     public void ApplyHotkey()
     {
+#if STANDALONE
+        HotkeyChanged?.Invoke(this, EventArgs.Empty);
+#else
         var svc = IAppHost.Host?.Services
             .GetServices<IHostedService>()
             .OfType<PickerHotkeyService>()
             .FirstOrDefault();
         svc?.ApplyHotkey();
+#endif
     }
+
+#if STANDALONE
+    /// <summary>独立版没有宿主容器，快捷键服务由程序入口持有，改了快捷键靠这个事件通知它。</summary>
+    public event EventHandler? HotkeyChanged;
+
+    /// <summary>右键菜单里点了「设置」。独立版没有宿主的设置窗口，由程序入口自己开。</summary>
+    public event EventHandler? SettingsRequested;
+
+    /// <summary>右键菜单里点了「退出」。</summary>
+    public event EventHandler? ExitRequested;
+
+    /// <summary>把藏起来的悬浮窗叫回来。托盘图标和「再次双击 exe」都走这里。</summary>
+    public void ShowPicker() => SetFloatingWindowVisible(true);
+#endif
 
     /// <summary>
     /// 切换到第 <paramref name="index"/> 份名单。
@@ -1038,7 +1079,11 @@ public class PickerHostService : IHostedService
     private void OnTimeStateChanged(object? sender, EventArgs e) =>
         Dispatcher.UIThread.Post(() =>
         {
+#if STANDALONE
+            const bool breaking = false;
+#else
             var breaking = _lessons is not null && _lessons.CurrentState == TimeState.Breaking;
+#endif
             if (breaking && !_onBreak)
             {
                 EnterBreaking();
@@ -1087,6 +1132,9 @@ public class PickerHostService : IHostedService
     /// </remarks>
     public string DescribeLessonState()
     {
+#if STANDALONE
+        return "独立版（无课表）";
+#else
         if (_lessons is null)
         {
             return "未获取课程状态";
@@ -1103,6 +1151,7 @@ public class PickerHostService : IHostedService
 
         var subject = ReadSubjectName(_lessons);
         return string.IsNullOrWhiteSpace(subject) ? stateText : subject + " · " + stateText;
+#endif
     }
 
     private static string? ReadSubjectName(object lessons)
@@ -1700,6 +1749,10 @@ public class PickerHostService : IHostedService
 
     private void SendNotification(string name)
     {
+#if STANDALONE
+        // 独立版没有 ClassIsland 主界面可以发提醒。
+        _ = name;
+#else
         // 提供方是宿主用 AddHostedService 建的，这里按类型把那一份取回来。
         var provider = IAppHost.Host?.Services
             .GetServices<IHostedService>()
@@ -1731,6 +1784,7 @@ public class PickerHostService : IHostedService
 
         _lastRequest = request;
         provider.ShowNotification(request);
+#endif
     }
 
     #endregion
