@@ -7,18 +7,449 @@
         <StackPanel Classes="settings-container animated-intro">
 
             <TextBlock Classes="l-instructive" TextWrapping="Wrap"
-                       Text="日常操作在悬浮窗右键菜单。此页配置拍照抽人：拍摄合影，从中随机抽取一人。"/>
+                       Text="日常操作在悬浮窗右键菜单。此页配置混合抽人、一次拍照多人、多份名单、小组抽选、名单权重、URL 抽人、自动化与拍照抽人。"/>
+
+            <Separator Margin="0 12 0 4"/>
+            <ci:IconText Glyph="&#xE80F;" Text="常规" Margin="0 0 0 4"/>
+
+            <controls:SettingsExpander IconSource="{ci:FluentIconSource &#xE80F;}"
+                                       Header="显示悬浮窗"
+                                       Description="{Binding FloatingWindowSummary}">
+                <controls:SettingsExpander.Footer>
+                    <ToggleSwitch IsChecked="{Binding FloatingWindowVisible, Mode=TwoWay}"/>
+                </controls:SettingsExpander.Footer>
+            </controls:SettingsExpander>
+
+            <controls:SettingsExpander IconSource="{ci:FluentIconSource &#xE7A8;}"
+                                       Header="悬浮窗缩放系数"
+                                       Description="调整悬浮窗大小，以适配不同的屏幕。">
+                <controls:SettingsExpander.Footer>
+                    <StackPanel Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
+                        <Slider Width="160" Minimum="0.5" Maximum="2.0" TickFrequency="0.05"
+                                IsSnapToTickEnabled="True" VerticalAlignment="Center"
+                                Value="{Binding FloatingScale, Mode=TwoWay}"/>
+                        <TextBlock VerticalAlignment="Center" MinWidth="54"
+                                   Text="{Binding FloatingScaleText}"/>
+                    </StackPanel>
+                </controls:SettingsExpander.Footer>
+            </controls:SettingsExpander>
+
+            <controls:SettingsExpander IconSource="{ci:FluentIconSource &#xE7EE;}"
+                                       Header="下课禁用"
+                                       Description="在课间禁用所有点名功能。">
+                <controls:SettingsExpander.Footer>
+                    <ToggleSwitch IsChecked="{Binding DisableDuringBreak, Mode=TwoWay}"/>
+                </controls:SettingsExpander.Footer>
+            </controls:SettingsExpander>
+
+            <controls:SettingsExpander IconSource="{ci:FluentIconSource &#xE918;}"
+                                       Header="打断点名"
+                                       Description="打断上一次点名，并触发新的点名。">
+                <controls:SettingsExpander.Footer>
+                    <ToggleSwitch IsChecked="{Binding InterruptPreviousPick, Mode=TwoWay}"/>
+                </controls:SettingsExpander.Footer>
+            </controls:SettingsExpander>
+
+            <controls:SettingsExpander IconSource="{ci:FluentIconSource &#xE7A8;}"
+                                       Header="抽中后朗读名字"
+                                       Description="{Binding SpeechSummary}">
+                <controls:SettingsExpander.Footer>
+                    <ToggleSwitch IsChecked="{Binding EnableSpeechOnPick, Mode=TwoWay}"/>
+                </controls:SettingsExpander.Footer>
+                <StackPanel Spacing="8" Margin="0 8 0 4">
+                    <TextBlock Classes="l-instructive" TextWrapping="Wrap"
+                               Text="只对名单 / 文字名单抽人生效；拍照抽人和小组抽选不朗读。用 Windows 自带的 SAPI 语音，名字不联网、不上传。语音列表能列出已安装的中文 / 英文语音，选一个后点「试听」听听效果；不选时自动优先用中文语音。英文声音念中文名会很生硬，换中文语音即可。"/>
+                    <StackPanel Orientation="Horizontal" Spacing="8">
+                        <TextBlock Text="语音" MinWidth="34" VerticalAlignment="Center"/>
+                        <ComboBox MinWidth="200" ItemsSource="{Binding SpeechVoices}"
+                                  SelectedIndex="{Binding SpeechVoiceIndex, Mode=TwoWay}"/>
+                        <Button Click="OnSpeechPreview" Content="试听"
+                                ToolTip.Tip="用上面选中的语音、语速和音量念一句示例"/>
+                    </StackPanel>
+                    <StackPanel Orientation="Horizontal" Spacing="8">
+                        <TextBlock Text="语速" MinWidth="34" VerticalAlignment="Center"/>
+                        <Slider Width="120" Minimum="-10" Maximum="10" TickFrequency="1"
+                                IsSnapToTickEnabled="True" VerticalAlignment="Center"
+                                Value="{Binding SpeechRate, Mode=TwoWay}"/>
+                        <TextBlock MinWidth="34" VerticalAlignment="Center"
+                                   Text="{Binding SpeechRateText}"/>
+                        <TextBlock Text="音量" MinWidth="34" VerticalAlignment="Center"/>
+                        <Slider Width="120" Minimum="0" Maximum="100" TickFrequency="5"
+                                IsSnapToTickEnabled="True" VerticalAlignment="Center"
+                                Value="{Binding SpeechVolume, Mode=TwoWay}"/>
+                        <TextBlock MinWidth="40" VerticalAlignment="Center"
+                                   Text="{Binding SpeechVolumeText}"/>
+                    </StackPanel>
+                </StackPanel>
+            </controls:SettingsExpander>
+
+            <controls:SettingsExpander IconSource="{ci:FluentIconSource &#xE7EB;}"
+                                       Header="快捷键切换悬浮窗"
+                                       Description="{Binding HotkeySummary}">
+                <controls:SettingsExpander.Footer>
+                    <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                        <ComboBox MinWidth="130" ItemsSource="{Binding HotkeyModifierChoices}"
+                                  SelectedIndex="{Binding HotkeyModifiersIndex, Mode=TwoWay}"/>
+                        <ComboBox MinWidth="90" ItemsSource="{Binding HotkeyKeyChoices}"
+                                  SelectedIndex="{Binding HotkeyKeyIndex, Mode=TwoWay}"/>
+                        <ToggleSwitch IsChecked="{Binding HotkeyEnabled, Mode=TwoWay}"/>
+                    </StackPanel>
+                </controls:SettingsExpander.Footer>
+            </controls:SettingsExpander>
+
+            <controls:SettingsExpander IconSource="{ci:FluentIconSource &#xE8DE;}"
+                                       Header="右键菜单自定义"
+                                       Description="{Binding ContextMenuSummary}">
+                <controls:SettingsExpander.Footer>
+                    <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                        <Button Click="OnContextMenuAll">全部显示</Button>
+                        <Button Click="OnContextMenuReset">恢复默认</Button>
+                    </StackPanel>
+                </controls:SettingsExpander.Footer>
+                <StackPanel Spacing="6" Margin="0 8 0 4">
+                    <TextBlock Classes="l-instructive" TextWrapping="Wrap"
+                               Text="勾选想在悬浮窗右键菜单里出现的项，用 ▲ / ▼ 调整顺序。改动即时生效，下次右键就能看到；「抽一个」和顶部状态始终保留。"/>
+                    <ItemsControl ItemsSource="{Binding ContextMenuRows}" MinWidth="480">
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate>
+                                <Grid ColumnDefinitions="30,*,Auto,Auto" Margin="0 2" VerticalAlignment="Center">
+                                    <CheckBox Grid.Column="0" IsChecked="{Binding Visible, Mode=TwoWay}"
+                                              MinWidth="0" VerticalAlignment="Center"/>
+                                    <TextBlock Grid.Column="1" Text="{Binding Label}"
+                                               VerticalAlignment="Center" Margin="6 0 8 0"
+                                               TextTrimming="CharacterEllipsis"
+                                               ToolTip.Tip="{Binding Label}"/>
+                                    <Button Grid.Column="2" Margin="2 0" Padding="8 2"
+                                            Click="OnContextMenuMoveUp" Tag="{Binding}"
+                                            ToolTip.Tip="上移" Content="▲"/>
+                                    <Button Grid.Column="3" Margin="2 0" Padding="8 2"
+                                            Click="OnContextMenuMoveDown" Tag="{Binding}"
+                                            ToolTip.Tip="下移" Content="▼"/>
+                                </Grid>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                </StackPanel>
+            </controls:SettingsExpander>
+
+            <Separator Margin="0 12 0 4"/>
+            <ci:IconText Glyph="&#xE7A8;" Text="悬浮窗外观与位置" Margin="0 0 0 4"/>
+
+            <controls:SettingsExpander IconSource="{ci:FluentIconSource &#xE7A8;}"
+                                       Header="悬浮窗透明度"
+                                       Description="日常显示时的不透明度。调低一点可以少挡屏幕内容。">
+                <controls:SettingsExpander.Footer>
+                    <StackPanel Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
+                        <Slider Width="160" Minimum="0.2" Maximum="1.0" TickFrequency="0.05"
+                                IsSnapToTickEnabled="True" VerticalAlignment="Center"
+                                Value="{Binding FloatingOpacity, Mode=TwoWay}"/>
+                        <TextBlock VerticalAlignment="Center" MinWidth="54"
+                                   Text="{Binding FloatingOpacityText}"/>
+                    </StackPanel>
+                </controls:SettingsExpander.Footer>
+            </controls:SettingsExpander>
+
+            <controls:SettingsExpander IconSource="{ci:FluentIconSource &#xE8EF;}"
+                                       Header="圆钮上显示人数"
+                                       Description="关掉后圆钮下面只写当前抽法（随机 / 不重复 / 抽组），不再显示「本轮还剩几人」。">
+                <controls:SettingsExpander.Footer>
+                    <ToggleSwitch IsChecked="{Binding ShowPickerCount, Mode=TwoWay}"/>
+                </controls:SettingsExpander.Footer>
+            </controls:SettingsExpander>
+
+            <controls:SettingsExpander IconSource="{ci:FluentIconSource &#xE7EE;}"
+                                       Header="闲置时自动变淡"
+                                       Description="{Binding IdleDimSummary}">
+                <controls:SettingsExpander.Footer>
+                    <ToggleSwitch IsChecked="{Binding IdleDimEnabled, Mode=TwoWay}"/>
+                </controls:SettingsExpander.Footer>
+            </controls:SettingsExpander>
+
+            <controls:SettingsExpander IconSource="{ci:FluentIconSource &#xE7A8;}"
+                                       Header="闲置时透明度"
+                                       Description="鼠标移入、点击或抽人时立刻恢复常规透明度。">
+                <controls:SettingsExpander.Footer>
+                    <StackPanel Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
+                        <Slider Width="160" Minimum="0.1" Maximum="1.0" TickFrequency="0.05"
+                                IsSnapToTickEnabled="True" VerticalAlignment="Center"
+                                Value="{Binding IdleOpacity, Mode=TwoWay}"/>
+                        <TextBlock VerticalAlignment="Center" MinWidth="54"
+                                   Text="{Binding IdleOpacityText}"/>
+                    </StackPanel>
+                </controls:SettingsExpander.Footer>
+            </controls:SettingsExpander>
+
+            <controls:SettingsExpander IconSource="{ci:FluentIconSource &#xE916;}"
+                                       Header="闲置判定时间"
+                                       Description="直接填秒数：0 ~ 3600，填 0 即关闭闲置判定（不变淡，也不自动还原位置）。">
+                <controls:SettingsExpander.Footer>
+                    <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                        <TextBox x:Name="IdleDelayBox" Width="90" VerticalAlignment="Center" Watermark="秒数"
+                                 Text="{Binding IdleDelayText, Mode=TwoWay}"
+                                 LostFocus="OnIdleDelayLostFocus"/>
+                        <TextBlock VerticalAlignment="Center" Text="秒（0 = 关闭）" Opacity="0.75"/>
+                    </StackPanel>
+                </controls:SettingsExpander.Footer>
+            </controls:SettingsExpander>
+
+            <controls:SettingsExpander IconSource="{ci:FluentIconSource &#xE707;}"
+                                       Header="默认位置"
+                                       Description="{Binding DefaultPositionSummary}">
+                <controls:SettingsExpander.Footer>
+                    <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                        <Button Content="设为当前位置" Click="OnSetDefaultPosition"/>
+                        <Button Content="还原位置" Click="OnRestorePositionNow"/>
+                        <Button Content="清除" Click="OnClearDefaultPosition"/>
+                    </StackPanel>
+                </controls:SettingsExpander.Footer>
+            </controls:SettingsExpander>
+
+            <controls:SettingsExpander IconSource="{ci:FluentIconSource &#xE7EE;}"
+                                       Header="下课时自动还原位置"
+                                       Description="从上课进入课间的那一刻，把悬浮窗挪回默认位置。">
+                <controls:SettingsExpander.Footer>
+                    <ToggleSwitch IsChecked="{Binding AutoRestoreOnBreak, Mode=TwoWay}"/>
+                </controls:SettingsExpander.Footer>
+            </controls:SettingsExpander>
+
+            <controls:SettingsExpander IconSource="{ci:FluentIconSource &#xE916;}"
+                                       Header="定时还原位置"
+                                       Description="{Binding AutoRestoreTimesSummary}">
+                <controls:SettingsExpander.Footer>
+                    <TextBox x:Name="AutoRestoreTimesBox" Width="220"
+                             Watermark="留空 = 关闭，如 12:00,17:30"
+                             Text="{Binding AutoRestoreTimes, Mode=TwoWay}"/>
+                </controls:SettingsExpander.Footer>
+            </controls:SettingsExpander>
+
+            <controls:SettingsExpander IconSource="{ci:FluentIconSource &#xE7A8;}"
+                                       Header="闲置后自动还原位置"
+                                       Description="判定为闲置时，顺便把悬浮窗挪回默认位置。">
+                <controls:SettingsExpander.Footer>
+                    <ToggleSwitch IsChecked="{Binding AutoRestoreOnIdle, Mode=TwoWay}"/>
+                </controls:SettingsExpander.Footer>
+            </controls:SettingsExpander>
 
             <Separator Margin="0 12 0 4"/>
             <ci:IconText Glyph="&#xE8A5;" Text="名单" Margin="0 0 0 4"/>
 
             <controls:SettingsExpander IconSource="{ci:FluentIconSource &#xE8A5;}"
-                                       Header="名单文件"
+                                       Header="名单档案（可增减、改名）"
                                        Description="{Binding RosterSummary}">
                 <controls:SettingsExpander.Footer>
-                    <Button Click="OnOpenRoster">
-                        <ci:IconText Glyph="&#xE8E5;" Text="打开"/>
-                    </Button>
+                    <StackPanel Orientation="Vertical" Spacing="8" HorizontalAlignment="Right">
+                        <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                            <ComboBox MinWidth="180" ItemsSource="{Binding RosterChoices}"
+                                      SelectedIndex="{Binding RosterIndex, Mode=TwoWay}"/>
+                            <Button Click="OnOpenRoster">
+                                <ci:IconText Glyph="&#xE8E5;" Text="打开"/>
+                            </Button>
+                        </StackPanel>
+                        <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                            <TextBox Width="130" Watermark="当前档案名"
+                                     Text="{Binding RosterNameText, Mode=TwoWay}"/>
+                            <Button Click="OnRenameRoster" Content="改名"/>
+                            <TextBox Width="140" Watermark="新档案名（可留空）"
+                                     Text="{Binding NewRosterNameText, Mode=TwoWay}"/>
+                            <Button Click="OnAddRoster" Content="添加"/>
+                        </StackPanel>
+                        <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                            <CheckBox Content="同时删除名单文件（不可恢复）"
+                                      IsChecked="{Binding DeleteRosterFile, Mode=TwoWay}"/>
+                            <Button Click="OnRemoveRoster" Content="{Binding RemoveRosterButtonText}"/>
+                        </StackPanel>
+                    </StackPanel>
+                </controls:SettingsExpander.Footer>
+                <TextBlock Classes="l-instructive" TextWrapping="Wrap" Margin="0 8 0 4"
+                           Text="新装只有一份名单，按需添加。改名只改显示名，不碰名单文件；删除默认只移出列表，勾选后可连名单文件一起删（需点两次确认，文件不可恢复）。所有档案共用一套权重设置，切换后圆钮计数、抽组结果和权重行都会跟着换。"/>
+                <TextBlock Classes="l-instructive" TextWrapping="Wrap" Margin="0 4 0 0"
+                           Text="{Binding RosterDeleteMessage}"
+                           IsVisible="{Binding HasRosterDeleteMessage}"/>
+            </controls:SettingsExpander>
+
+            <Separator Margin="0 12 0 4"/>
+            <ci:IconText Glyph="&#xE902;" Text="小组抽选" Margin="0 0 0 4"/>
+
+            <controls:SettingsExpander IconSource="{ci:FluentIconSource &#xE902;}"
+                                       Header="每组人数"
+                                       Description="{Binding GroupSummary}">
+                <controls:SettingsExpander.Footer>
+                    <StackPanel Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
+                        <Slider Width="160" Minimum="1" Maximum="20" TickFrequency="1"
+                                IsSnapToTickEnabled="True" VerticalAlignment="Center"
+                                Value="{Binding GroupSize, Mode=TwoWay}"/>
+                        <TextBlock VerticalAlignment="Center" MinWidth="54"
+                                   Text="{Binding GroupSize}"/>
+                    </StackPanel>
+                </controls:SettingsExpander.Footer>
+                <TextBlock Classes="l-instructive" TextWrapping="Wrap" Margin="0 8 0 4"
+                           Text="按名单顺序切组，最后一组人数不足也照样成组。小组有独立轮次，抽完自动开新一轮。在悬浮窗右键菜单里选「小组抽选」即可使用，大字会分行显示组名和组员。"/>
+            </controls:SettingsExpander>
+
+            <Separator Margin="0 12 0 4"/>
+            <ci:IconText Glyph="&#xE8A5;" Text="混合抽人 / 一次拍照多人" Margin="0 0 0 4"/>
+
+            <TextBlock Classes="l-instructive" TextWrapping="Wrap"
+                       Text="混合模式下每一抽随机决定是「拍照抽人」还是「名单抽人」。拍照人数对拍照模式和混合模式抽中拍照时都生效；悬浮窗右键菜单里也能直接切混合模式、选拍照人数。"/>
+
+            <controls:SettingsExpander IconSource="{ci:FluentIconSource &#xE8A5;}"
+                                       Header="混合模式拍照概率"
+                                       Description="{Binding MixSummary}">
+                <controls:SettingsExpander.Footer>
+                    <StackPanel Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
+                        <Slider Width="160" Minimum="0" Maximum="100" TickFrequency="5"
+                                IsSnapToTickEnabled="True" VerticalAlignment="Center"
+                                Value="{Binding MixedPhotoChance, Mode=TwoWay}"/>
+                        <TextBlock VerticalAlignment="Center" MinWidth="54"
+                                   Text="{Binding MixedPhotoChanceText}"/>
+                    </StackPanel>
+                </controls:SettingsExpander.Footer>
+            </controls:SettingsExpander>
+
+            <controls:SettingsExpander IconSource="{ci:FluentIconSource &#xE7EE;}"
+                                       Header="混合模式名单侧不重复"
+                                       Description="开启后混合模式抽到名单时按「本轮内不重复」抽；关闭则每次从全部名单随机抽，只回避上一次。">
+                <controls:SettingsExpander.Footer>
+                    <ToggleSwitch IsChecked="{Binding MixedRosterNoRepeat, Mode=TwoWay}"/>
+                </controls:SettingsExpander.Footer>
+            </controls:SettingsExpander>
+
+            <controls:SettingsExpander IconSource="{ci:FluentIconSource &#xE722;}"
+                                       Header="拍照一次抽几人"
+                                       Description="1 ~ 12 人。设置的是默认值，URL 的 ?count= 和自动化行动里填的人数优先；超过当场检出的人脸数时按人脸数封顶。">
+                <controls:SettingsExpander.Footer>
+                    <StackPanel Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
+                        <Slider Width="160" Minimum="1" Maximum="12" TickFrequency="1"
+                                IsSnapToTickEnabled="True" VerticalAlignment="Center"
+                                Value="{Binding PhotoPickCount, Mode=TwoWay}"/>
+                        <TextBlock VerticalAlignment="Center" MinWidth="54"
+                                   Text="{Binding PhotoPickCountText}"/>
+                    </StackPanel>
+                </controls:SettingsExpander.Footer>
+            </controls:SettingsExpander>
+
+            <Separator Margin="0 12 0 4"/>
+            <ci:IconText Glyph="&#xE768;" Text="抽选动画" Margin="0 0 0 4"/>
+
+            <TextBlock Classes="l-instructive" TextWrapping="Wrap"
+                       Text="动画只负责表演：抽中的结果在点击那一刻就已经定好，换任何样式都不改变概率。滚动名字、CSGO 开箱、老虎机、拼多多转盘四种样式也可以在悬浮钮右键菜单里快速切换。"/>
+
+            <controls:SettingsExpander IconSource="{ci:FluentIconSource &#xE768;}"
+                                       Header="动画样式"
+                                       Description="{Binding AnimationSummary}">
+                <controls:SettingsExpander.Footer>
+                    <ComboBox MinWidth="180" ItemsSource="{Binding AnimationStyleNames}"
+                              SelectedIndex="{Binding AnimationStyleIndex, Mode=TwoWay}"/>
+                </controls:SettingsExpander.Footer>
+            </controls:SettingsExpander>
+
+            <controls:SettingsExpander IconSource="{ci:FluentIconSource &#xE768;}"
+                                       Header="滚动名字时长"
+                                       Description="动画播完后才开始算结果停留时间。">
+                <controls:SettingsExpander.Footer>
+                    <StackPanel Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
+                        <Slider Width="160" Minimum="0.5" Maximum="20" TickFrequency="0.5"
+                                IsSnapToTickEnabled="True" VerticalAlignment="Center"
+                                Value="{Binding ScrollDuration, Mode=TwoWay}"
+                                IsEnabled="{Binding IsScrollStyle}"/>
+                        <TextBlock VerticalAlignment="Center" MinWidth="54"
+                                   Text="{Binding ScrollDurationText}"/>
+                    </StackPanel>
+                </controls:SettingsExpander.Footer>
+            </controls:SettingsExpander>
+
+            <controls:SettingsExpander IconSource="{ci:FluentIconSource &#xE768;}"
+                                       Header="CSGO 开箱时长"
+                                       Description="方块滚到指针下面的总时长。">
+                <controls:SettingsExpander.Footer>
+                    <StackPanel Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
+                        <Slider Width="160" Minimum="0.5" Maximum="20" TickFrequency="0.5"
+                                IsSnapToTickEnabled="True" VerticalAlignment="Center"
+                                Value="{Binding CsgoDuration, Mode=TwoWay}"
+                                IsEnabled="{Binding IsCsgoStyle}"/>
+                        <TextBlock VerticalAlignment="Center" MinWidth="54"
+                                   Text="{Binding CsgoDurationText}"/>
+                    </StackPanel>
+                </controls:SettingsExpander.Footer>
+            </controls:SettingsExpander>
+
+            <controls:SettingsExpander IconSource="{ci:FluentIconSource &#xE768;}"
+                                       Header="老虎机每格时长"
+                                       Description="总时长 = 每格时长 × 需要转的格数。格数取当前名单里最长名字的字数（2~4 格）；候选字只剩一种可能的格子不占时间，动画会提前收尾。">
+                <controls:SettingsExpander.Footer>
+                    <StackPanel Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
+                        <Slider Width="160" Minimum="0.2" Maximum="5" TickFrequency="0.1"
+                                IsSnapToTickEnabled="True" VerticalAlignment="Center"
+                                Value="{Binding SlotStep, Mode=TwoWay}"
+                                IsEnabled="{Binding IsSlotStyle}"/>
+                        <TextBlock VerticalAlignment="Center" MinWidth="54"
+                                   Text="{Binding SlotStepText}"/>
+                    </StackPanel>
+                </controls:SettingsExpander.Footer>
+            </controls:SettingsExpander>
+
+            <controls:SettingsExpander IconSource="{ci:FluentIconSource &#xE768;}"
+                                       Header="转盘转动时长"
+                                       Description="转到两格边界的时间。滑进中选格的那一下是固定的，不计在这里。">
+                <controls:SettingsExpander.Footer>
+                    <StackPanel Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
+                        <Slider Width="160" Minimum="1" Maximum="20" TickFrequency="0.5"
+                                IsSnapToTickEnabled="True" VerticalAlignment="Center"
+                                Value="{Binding WheelDuration, Mode=TwoWay}"
+                                IsEnabled="{Binding IsWheelStyle}"/>
+                        <TextBlock VerticalAlignment="Center" MinWidth="54"
+                                   Text="{Binding WheelDurationText}"/>
+                    </StackPanel>
+                </controls:SettingsExpander.Footer>
+            </controls:SettingsExpander>
+
+            <Separator Margin="0 12 0 4"/>
+            <ci:IconText Glyph="&#xE735;" Text="CSGO 名字品质" Margin="0 0 0 4"/>
+
+            <TextBlock Classes="l-instructive" TextWrapping="Wrap"
+                       Text="只影响 CSGO 开箱动画里方块的颜色，不影响抽到谁——中选者在点下去那一刻就已经定好了，品质是之后单独摇的。默认是 CS:GO 开箱那套分布：军规级 79.92% / 受限级 15.98% / 保密级 3.20% / 隐秘级 0.64% / 罕见特殊物品 0.26%。"/>
+
+            <controls:SettingsExpander IconSource="{ci:FluentIconSource &#xE735;}"
+                                       Header="品质概率"
+                                       Description="{Binding RaritySummary}">
+                <controls:SettingsExpander.Footer>
+                    <StackPanel Orientation="Vertical" Spacing="4">
+                        <StackPanel Orientation="Horizontal" Spacing="8">
+                            <TextBlock Width="96" VerticalAlignment="Center" Text="{Binding RarityNames[0]}"/>
+                            <Slider Width="150" Minimum="0" Maximum="100" TickFrequency="0.01"
+                                    IsSnapToTickEnabled="True" VerticalAlignment="Center"
+                                    Value="{Binding RarityWeight0, Mode=TwoWay}"/>
+                            <TextBlock Width="56" VerticalAlignment="Center" Text="{Binding RarityWeight0, StringFormat='{}{0:0.##}%'}"/>
+                        </StackPanel>
+                        <StackPanel Orientation="Horizontal" Spacing="8">
+                            <TextBlock Width="96" VerticalAlignment="Center" Text="{Binding RarityNames[1]}"/>
+                            <Slider Width="150" Minimum="0" Maximum="100" TickFrequency="0.01"
+                                    IsSnapToTickEnabled="True" VerticalAlignment="Center"
+                                    Value="{Binding RarityWeight1, Mode=TwoWay}"/>
+                            <TextBlock Width="56" VerticalAlignment="Center" Text="{Binding RarityWeight1, StringFormat='{}{0:0.##}%'}"/>
+                        </StackPanel>
+                        <StackPanel Orientation="Horizontal" Spacing="8">
+                            <TextBlock Width="96" VerticalAlignment="Center" Text="{Binding RarityNames[2]}"/>
+                            <Slider Width="150" Minimum="0" Maximum="100" TickFrequency="0.01"
+                                    IsSnapToTickEnabled="True" VerticalAlignment="Center"
+                                    Value="{Binding RarityWeight2, Mode=TwoWay}"/>
+                            <TextBlock Width="56" VerticalAlignment="Center" Text="{Binding RarityWeight2, StringFormat='{}{0:0.##}%'}"/>
+                        </StackPanel>
+                        <StackPanel Orientation="Horizontal" Spacing="8">
+                            <TextBlock Width="96" VerticalAlignment="Center" Text="{Binding RarityNames[3]}"/>
+                            <Slider Width="150" Minimum="0" Maximum="100" TickFrequency="0.01"
+                                    IsSnapToTickEnabled="True" VerticalAlignment="Center"
+                                    Value="{Binding RarityWeight3, Mode=TwoWay}"/>
+                            <TextBlock Width="56" VerticalAlignment="Center" Text="{Binding RarityWeight3, StringFormat='{}{0:0.##}%'}"/>
+                        </StackPanel>
+                        <StackPanel Orientation="Horizontal" Spacing="8">
+                            <TextBlock Width="96" VerticalAlignment="Center" Text="{Binding RarityNames[4]}"/>
+                            <Slider Width="150" Minimum="0" Maximum="100" TickFrequency="0.01"
+                                    IsSnapToTickEnabled="True" VerticalAlignment="Center"
+                                    Value="{Binding RarityWeight4, Mode=TwoWay}"/>
+                            <TextBlock Width="56" VerticalAlignment="Center" Text="{Binding RarityWeight4, StringFormat='{}{0:0.##}%'}"/>
+                        </StackPanel>
+                    </StackPanel>
                 </controls:SettingsExpander.Footer>
             </controls:SettingsExpander>
 
@@ -43,9 +474,16 @@
                 </controls:SettingsExpander.Footer>
             </controls:SettingsExpander>
 
+            <TextBlock Classes="l-instructive" TextWrapping="Wrap" Margin="0 4 0 0"
+                       Text="想只抽画面里的某几个人？在悬浮抽人按钮上右键，选「局部拍照抽人（框选）」，打开实时画面后直接用鼠标框选。"/>
+
             <Border CornerRadius="8" ClipToBounds="True" Margin="0 4 0 0"
                     IsVisible="{Binding HasPreview}">
-                <Image Source="{Binding Preview}" MaxHeight="420" Stretch="Uniform"/>
+                <Canvas Width="{Binding PreviewDisplayWidth}" Height="{Binding PreviewDisplayHeight}">
+                    <Image Source="{Binding Preview}"
+                           Width="{Binding PreviewDisplayWidth}" Height="{Binding PreviewDisplayHeight}"
+                           Stretch="Fill"/>
+                </Canvas>
             </Border>
 
             <controls:SettingsExpander IconSource="{ci:FluentIconSource &#xE960;}"
@@ -167,11 +605,256 @@
             </controls:SettingsExpander>
 
             <controls:SettingsExpander IconSource="{ci:FluentIconSource &#xE74E;}"
-                                       Header="保存原始照片"
-                                       Description="默认关闭。不保存时照片仅在内存中处理。">
+                                       Header="保存抽选照片"
+                                       Description="默认关闭。开启后每次成功抽选同时保存 A 版全图原图与 B 版聚焦抽中者的特写。">
                 <controls:SettingsExpander.Footer>
                     <ToggleSwitch IsChecked="{Binding SavePhotos, Mode=TwoWay}"/>
                 </controls:SettingsExpander.Footer>
+            </controls:SettingsExpander>
+
+            <controls:SettingsExpander IconSource="{ci:FluentIconSource &#xE8B7;}"
+                                       Header="照片保存目录"
+                                       Description="{Binding PhotoSaveDirectorySummary}">
+                <controls:SettingsExpander.Footer>
+                    <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                        <TextBox x:Name="PhotoDirBox" Width="260"
+                                 Watermark="留空 = 插件配置目录/照片"
+                                 Text="{Binding PhotoSaveDirectory, Mode=TwoWay}"/>
+                        <Button Content="浏览…" Click="OnBrowsePhotoDir"/>
+                        <Button Content="打开" Click="OnOpenPhotoDir"/>
+                    </StackPanel>
+                </controls:SettingsExpander.Footer>
+            </controls:SettingsExpander>
+
+            <Separator Margin="0 16 0 4"/>
+            <ci:IconText Glyph="&#xE8D5;" Text="名单权重" Margin="0 0 0 4"/>
+
+            <TextBlock Classes="l-instructive" TextWrapping="Wrap"
+                       Text="权重越大越容易被抽中，拖到 0 表示这个人不参与抽选。名单文件里写「张三 *3」也能加权（「*0」同样表示不抽）；这里填的值优先。点右侧按钮恢复名单里写的权重，关掉总开关则所有人等概率。"/>
+
+            <controls:SettingsExpander IconSource="{ci:FluentIconSource &#xE8D5;}"
+                                       Header="启用权重"
+                                       Description="关掉后所有名字等概率，名单里的 *N 也暂时不生效。">
+                <controls:SettingsExpander.Footer>
+                    <ToggleSwitch IsChecked="{Binding EnableNameWeights, Mode=TwoWay}"/>
+                </controls:SettingsExpander.Footer>
+            </controls:SettingsExpander>
+
+            <controls:SettingsExpander IconSource="{ci:FluentIconSource &#xE8A5;}"
+                                       Header="逐个设置权重"
+                                       Description="{Binding WeightSummary}"
+                                       IsExpanded="True">
+                <controls:SettingsExpander.Footer>
+                    <StackPanel Orientation="Horizontal" Spacing="8">
+                        <Button Click="OnRefreshWeights">
+                            <ci:IconText Glyph="&#xE117;" Text="刷新名单"/>
+                        </Button>
+                        <Button Click="OnResetWeights">
+                            <ci:IconText Glyph="&#xE711;" Text="全部重置"/>
+                        </Button>
+                    </StackPanel>
+                </controls:SettingsExpander.Footer>
+                <ItemsControl ItemsSource="{Binding WeightRows}" Margin="0 8 0 4" MinWidth="480">
+                    <ItemsControl.ItemTemplate>
+                        <DataTemplate>
+                            <Grid ColumnDefinitions="30,*,170,64,Auto" Margin="0 3"
+                                  VerticalAlignment="Center">
+                                <TextBlock Grid.Column="0" Text="{Binding Index}"
+                                           VerticalAlignment="Center" Opacity="0.6"/>
+                                <TextBlock Grid.Column="1" Text="{Binding Name}"
+                                           VerticalAlignment="Center" Margin="6 0 8 0"
+                                           TextTrimming="CharacterEllipsis"
+                                           ToolTip.Tip="{Binding Name}"/>
+                                <Slider Grid.Column="2" Minimum="0" Maximum="10.0"
+                                        TickFrequency="0.1" IsSnapToTickEnabled="True"
+                                        VerticalAlignment="Center"
+                                        Value="{Binding WeightValue, Mode=TwoWay}"/>
+                                <TextBlock Grid.Column="3" Text="{Binding WeightText}"
+                                           VerticalAlignment="Center" Margin="6 0 0 0"
+                                           FontSize="12" Opacity="0.85"/>
+                                <Button Grid.Column="4" Margin="6 0 0 0" Padding="4"
+                                        VerticalAlignment="Center" Click="OnResetRowWeight"
+                                        Tag="{Binding}"
+                                        ToolTip.Tip="恢复名单里写的权重">
+                                    <ci:IconText Glyph="&#xE9A2;" Text=""/>
+                                </Button>
+                            </Grid>
+                        </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                </ItemsControl>
+            </controls:SettingsExpander>
+
+            <Separator Margin="0 16 0 4"/>
+            <ci:IconText Glyph="&#xE774;" Text="外部控制（URL / 网络）" Margin="0 0 0 4"/>
+
+            <TextBlock Classes="l-instructive" TextWrapping="Wrap"
+                       Text="两种入口：classisland:// 走 ClassIsland 自带协议，适合快捷方式和自动化；本地 HTTP 接口适合浏览器或脚本，默认关闭且只监听本机。总开关一键切断两者，下面两个分开关可各自独立控制。"/>
+
+            <controls:SettingsExpander IconSource="{ci:FluentIconSource &#xE72E;}"
+                                       Header="允许外部控制（总开关）"
+                                       Description="{Binding ExternalControlSummary}">
+                <controls:SettingsExpander.Footer>
+                    <ToggleSwitch IsChecked="{Binding EnableExternalControl, Mode=TwoWay}"/>
+                </controls:SettingsExpander.Footer>
+            </controls:SettingsExpander>
+
+            <controls:SettingsExpander IconSource="{ci:FluentIconSource &#xE774;}"
+                                       Header="允许 classisland:// 链接控制（抽人 / 显隐）"
+                                       Description="{Binding UriSummary}">
+                <controls:SettingsExpander.Footer>
+                    <ToggleSwitch IsChecked="{Binding EnableUriPick, Mode=TwoWay}"/>
+                </controls:SettingsExpander.Footer>
+            </controls:SettingsExpander>
+
+            <controls:SettingsExpander IconSource="{ci:FluentIconSource &#xE8A5;}"
+                                       Header="示例链接"
+                                       Description="复制到浏览器地址栏、快捷方式或运行窗口即可调用。"
+                                       IsExpanded="True">
+                <TextBlock Text="{Binding UriExamples}" TextWrapping="Wrap" Margin="0 8 0 4"
+                           FontSize="12" Opacity="0.85"/>
+            </controls:SettingsExpander>
+
+            <controls:SettingsExpander IconSource="{ci:FluentIconSource &#xE968;}"
+                                       Header="本地 HTTP 接口"
+                                       Description="{Binding HttpStatus}">
+                <controls:SettingsExpander.Footer>
+                    <ToggleSwitch IsChecked="{Binding EnableHttpApi, Mode=TwoWay}"/>
+                </controls:SettingsExpander.Footer>
+            </controls:SettingsExpander>
+
+            <controls:SettingsExpander IconSource="{ci:FluentIconSource &#xE8AC;}"
+                                       Header="端口与令牌"
+                                       Description="端口范围 1024~65535。令牌留空表示不校验；改完点「应用」。">
+                <controls:SettingsExpander.Footer>
+                    <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                        <TextBox Width="90" Text="{Binding HttpApiPortText, Mode=TwoWay}"
+                                 VerticalAlignment="Center"/>
+                        <TextBox Width="170" Watermark="令牌（可留空）"
+                                 Text="{Binding HttpApiTokenText, Mode=TwoWay}"
+                                 VerticalAlignment="Center"/>
+                        <Button Click="OnRestartHttp">
+                            <ci:IconText Glyph="&#xE117;" Text="应用"/>
+                        </Button>
+                    </StackPanel>
+                </controls:SettingsExpander.Footer>
+                <TextBlock Text="{Binding HttpExamples}" TextWrapping="Wrap" Margin="0 8 0 4"
+                           FontSize="12" Opacity="0.85"/>
+            </controls:SettingsExpander>
+
+            <Separator Margin="0 16 0 4"/>
+            <ci:IconText Glyph="&#xE9E9;" Text="自动化与规则集" Margin="0 0 0 4"/>
+
+            <TextBlock Classes="l-instructive" TextWrapping="Wrap"
+                       Text="{Binding AutomationSummary}"/>
+
+            <controls:SettingsExpander IconSource="{ci:FluentIconSource &#xE9E9;}"
+                                       Header="添加示例规则集"
+                                       Description="往当前自动化配置里加一条「触发器 + 规则集 + 行动」的示例工作流，默认不启用，改好再打开。">
+                <controls:SettingsExpander.Footer>
+                    <Button Click="OnAddSampleWorkflow">
+                        <ci:IconText Glyph="&#xE710;" Text="添加示例"/>
+                    </Button>
+                </controls:SettingsExpander.Footer>
+                <TextBlock Text="{Binding SampleSummary}" TextWrapping="Wrap" Margin="0 8 0 4"
+                           FontSize="12" Opacity="0.85"/>
+            </controls:SettingsExpander>
+
+            <Separator Margin="0 16 0 4"/>
+            <ci:IconText Glyph="&#xE8B7;" Text="抽选记录" Margin="0 0 0 4"/>
+
+            <TextBlock Classes="l-instructive" TextWrapping="Wrap"
+                       Text="每次抽选都会记下时间、抽中的名字、当时的课程 / 课间状态和抽选方式；拍照抽人还会记下 B 版特写图片的完整位置。记录只存在本机插件配置目录，不上传、不内嵌照片。若拍照记录里没有 B 版路径，请到「拍照抽人」里打开「保存照片」——照片保存默认关闭，记录不会替你偷偷拍照存盘。"/>
+
+            <controls:SettingsExpander IconSource="{ci:FluentIconSource &#xE8B7;}"
+                                       Header="记录抽选历史"
+                                       Description="{Binding HistorySummary}">
+                <controls:SettingsExpander.Footer>
+                    <ToggleSwitch IsChecked="{Binding EnablePickHistory, Mode=TwoWay}"/>
+                </controls:SettingsExpander.Footer>
+            </controls:SettingsExpander>
+
+            <controls:SettingsExpander IconSource="{ci:FluentIconSource &#xE8A5;}"
+                                       Header="记录列表与导出"
+                                       Description="最新的在最上面。B 版特写路径可以选中复制，点「打开」直接看图。"
+                                       IsExpanded="True">
+                <controls:SettingsExpander.Footer>
+                    <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                        <TextBlock Text="最多保留" VerticalAlignment="Center"/>
+                        <TextBox x:Name="MaxHistoryBox" Width="90" VerticalAlignment="Center"
+                                 Text="{Binding MaxPickHistoryText, Mode=TwoWay}"
+                                 LostFocus="OnMaxHistoryLostFocus" Watermark="条数"/>
+                        <Button Click="OnRefreshHistory">
+                            <ci:IconText Glyph="&#xE117;" Text="刷新"/>
+                        </Button>
+                    </StackPanel>
+                </controls:SettingsExpander.Footer>
+
+                <StackPanel Margin="0 8 0 4">
+                    <StackPanel Orientation="Horizontal" Spacing="8" Margin="0 0 0 8">
+                        <Button Click="OnOpenHistoryFile">
+                            <ci:IconText Glyph="&#xE8A5;" Text="打开记录文件"/>
+                        </Button>
+                        <Button Click="OnOpenHistoryFolder">
+                            <ci:IconText Glyph="&#xE838;" Text="所在文件夹"/>
+                        </Button>
+                        <Button Click="OnExportHistoryCsv">
+                            <ci:IconText Glyph="&#xE78C;" Text="导出 CSV"/>
+                        </Button>
+                        <Button Click="OnOpenExcelCsv">
+                            <ci:IconText Glyph="&#xE8A7;" Text="打开 Excel 版"/>
+                        </Button>
+                        <Button Click="OnClearHistory">
+                            <ci:IconText Glyph="&#xE74D;" Text="清空记录"/>
+                        </Button>
+                    </StackPanel>
+
+                    <TextBlock Text="导出会生成两份 CSV：普通版（UTF-8，跨软件通用）和 Excel 版（UTF-16，中文 Excel / WPS 双击不乱码）。表格里若出现 ???，请用 Excel 版。"
+                               TextWrapping="Wrap" FontSize="12" Opacity="0.7" Margin="0 0 6 0"/>
+
+                    <TextBlock Text="{Binding HistoryActionSummary}" TextWrapping="Wrap"
+                               FontSize="12" Opacity="0.85" Margin="0 0 0 6"/>
+
+                    <ScrollViewer MaxHeight="380" HorizontalScrollBarVisibility="Disabled"
+                                  VerticalScrollBarVisibility="Auto">
+                        <ItemsControl ItemsSource="{Binding HistoryRecords}" MinWidth="480">
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate>
+                                    <StackPanel Margin="0 0 0 6">
+                                        <TextBlock Text="{Binding RowTitle}" TextWrapping="Wrap"
+                                                   FontWeight="SemiBold"/>
+                                        <TextBlock Text="{Binding DetailLine}" TextWrapping="Wrap"
+                                                   FontSize="12" Opacity="0.8" Margin="0 2 0 0"/>
+                                        <ItemsControl ItemsSource="{Binding PhotoPaths}"
+                                                      IsVisible="{Binding HasCloseups}"
+                                                      Margin="0 4 0 0">
+                                            <ItemsControl.ItemTemplate>
+                                                <DataTemplate>
+                                                    <Grid ColumnDefinitions="*,Auto" Margin="0 2">
+                                                        <SelectableTextBlock Grid.Column="0"
+                                                            Text="{Binding}" TextWrapping="Wrap"
+                                                            FontSize="11" Opacity="0.9"
+                                                            VerticalAlignment="Center"/>
+                                                        <Button Grid.Column="1" Content="打开"
+                                                                Tag="{Binding}"
+                                                                Click="OnOpenRecordPhoto"
+                                                                Padding="8 2" Margin="6 0 0 0"
+                                                                VerticalAlignment="Center"/>
+                                                    </Grid>
+                                                </DataTemplate>
+                                            </ItemsControl.ItemTemplate>
+                                        </ItemsControl>
+                                        <SelectableTextBlock Text="{Binding FullPhotoPath}"
+                                                             TextWrapping="Wrap"
+                                                             IsVisible="{Binding HasFullPhoto}"
+                                                             FontSize="11" Opacity="0.7"
+                                                             Margin="0 2 0 0"/>
+                                        <Separator Margin="0 6 0 0" Opacity="0.4"/>
+                                    </StackPanel>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                    </ScrollViewer>
+                </StackPanel>
             </controls:SettingsExpander>
 
         </StackPanel>

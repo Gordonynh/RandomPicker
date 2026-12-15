@@ -1,0 +1,22 @@
+<Application xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:sty="using:FluentAvalonia.Styling"
+             x:Class="ClassIsland.RandomPicker.Standalone.App"
+             Name="随机抽选"
+             RequestedThemeVariant="Default">
+    <Application.Styles>
+        <!-- 插件版的控件主题来自 ClassIsland 宿主，而宿主用的就是 FluentAvalonia。
+             右键菜单（MenuFlyout）、设置页（SettingsExpander）都靠它；主题色跟随系统强调色。 -->
+        <sty:FluentAvaloniaTheme PreferUserAccentColor="True" />
+
+        <!-- 设置页用到的两个 ClassIsland 样式类，这里给出等效的简单版本。 -->
+        <Style Selector="StackPanel.settings-container">
+            <Setter Property="Margin" Value="24 16 24 24" />
+            <Setter Property="Spacing" Value="4" />
+        </Style>
+        <Style Selector="TextBlock.l-instructive">
+            <Setter Property="Opacity" Value="0.72" />
+            <Setter Property="Margin" Value="0 2 0 6" />
+        </Style>
+    </Application.Styles>
+</Application>

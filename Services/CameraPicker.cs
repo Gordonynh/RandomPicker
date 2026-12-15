@@ -21,6 +21,9 @@ namespace ClassIsland.RandomPicker.Services;
 /// <summary>一个摄像头。</summary>
 public sealed record CameraDevice(string Id, string Name);
 
+/// <summary>一次成功落盘的照片路径：A 版全图 + 若干张 B 版特写。</summary>
+internal sealed record SavedPhotos(string? FullImagePath, List<string> CloseupPaths);
+
 /// <summary>一次拍照抽人的结果。</summary>
 public sealed class ShotResult
 {
@@ -53,11 +56,23 @@ public sealed class ShotResult
     /// <summary>摄像头正让给 Alesco 班级使用，本次没有拍摄。</summary>
     public bool Yielded { get; init; }
 
-    /// <summary>抽中那个人的人像。</summary>
+    /// <summary>抽中那个人的人像。一次抽多人时这里是第一张，完整列表看 <see cref="Portraits"/>。</summary>
     public Bitmap? Portrait { get; init; }
+
+    /// <summary>抽中的人像列表。一次抽多人时按抽出顺序排列。</summary>
+    public List<Bitmap> Portraits { get; init; } = [];
 
     /// <summary>整帧缩略图，检测框已经画上去了。设置页里用来核对。</summary>
     public Bitmap? Annotated { get; init; }
+
+    /// <summary>
+    /// 这次抽选存下来的 B 版特写图片完整路径（按抽中顺序）。
+    /// 没开「保存照片」、或一张都没存上时为空；抽选记录会把它们记下来。
+    /// </summary>
+    public IReadOnlyList<string> CloseupPhotoPaths { get; init; } = Array.Empty<string>();
+
+    /// <summary>这次抽选存下来的 A 版整帧全图完整路径。</summary>
+    public string? FullPhotoPath { get; init; }
 
     public string Diagnostics =>
         $"画面 {FrameWidth}×{FrameHeight}，检测到 {FaceCount} 人，用时 {TotalMs / 1000.0:F1} 秒" +
@@ -140,10 +155,11 @@ internal static class CameraPicker
     /// </summary>
     /// <param name="settings">插件设置。</param>
     /// <param name="pluginDirectory">插件目录，模型和 ONNX Runtime 都在这儿。</param>
-    /// <param name="configFolder">要存原图时存到哪。</param>
+    /// <param name="configFolder">照片保存目录留空时的默认位置（其下的「照片」子目录）。</param>
+    /// <param name="count">一次抽几个人像。超出检出人脸数时按人脸数封顶。</param>
     /// <param name="annotate">是否额外产出一张画了检测框的缩略图（设置页试拍时才要）。</param>
     public static async Task<ShotResult> CaptureAndPickAsync(PickerSettings settings,
-        string pluginDirectory, string configFolder, bool annotate = false)
+        string pluginDirectory, string configFolder, int count = 1, bool annotate = false)
     {
         await Gate.WaitAsync();
         try
@@ -189,72 +205,13 @@ internal static class CameraPicker
             var (pixels, width, height) = frame.Value;
             Touch(settings);
 
-            if (settings.SavePhotos)
-            {
-                await SavePhotoAsync(pixels, width, height, configFolder);
-            }
+            // 老配置里遗留的「固定选区」还认：设置页已经不暴露了，但别让升级把它的行为改掉。
+            // 新的交互式框选走 PickFromRegionAsync，框是一次性的、不写回设置。
+            var region = settings.UsePhotoRegion ? PhotoRegion(settings, width, height) : null;
 
-            clock.Restart();
-            List<FaceBox> faces;
-            try
-            {
-                faces = Detect(pixels, width, height, settings, pluginDirectory);
-            }
-            catch (Exception ex)
-            {
-                return new ShotResult
-                {
-                    Success = false,
-                    Message = $"检测未能启动:{ex.Message}",
-                    FrameWidth = width,
-                    FrameHeight = height,
-                    OpenMs = openMs,
-                    CaptureMs = captureMs,
-                    WasWarm = wasWarm,
-                    Shared = shared
-                };
-            }
-
-            var detectMs = clock.ElapsedMilliseconds;
-
-            var annotated = annotate ? await RenderAnnotatedAsync(pixels, width, height, faces) : null;
-
-            if (faces.Count == 0)
-            {
-                return new ShotResult
-                {
-                    Success = false,
-                    Message = "未检测到人脸",
-                    FrameWidth = width,
-                    FrameHeight = height,
-                    FaceCount = 0,
-                    OpenMs = openMs,
-                    CaptureMs = captureMs,
-                    DetectMs = detectMs,
-                    WasWarm = wasWarm,
-                    Shared = shared,
-                    Annotated = annotated
-                };
-            }
-
-            var chosen = Choose(faces, width, height, settings);
-            var portrait = await CropAsync(pixels, width, height, Expand(chosen, width, height, settings));
-
-            return new ShotResult
-            {
-                Success = true,
-                Message = $"从 {faces.Count} 人中抽取一人",
-                FrameWidth = width,
-                FrameHeight = height,
-                FaceCount = faces.Count,
-                OpenMs = openMs,
-                CaptureMs = captureMs,
-                DetectMs = detectMs,
-                WasWarm = wasWarm,
-                Shared = shared,
-                Portrait = portrait,
-                Annotated = annotated
-            };
+            return await DetectAndPickAsync(pixels, width, height, region, settings,
+                pluginDirectory, configFolder, count, annotate, openMs, captureMs, wasWarm, shared,
+                region is not null ? "所选范围内未检测到人脸" : "未检测到人脸");
         }
         catch (Exception ex)
         {
@@ -265,6 +222,239 @@ internal static class CameraPicker
         {
             Gate.Release();
         }
+    }
+
+    /// <summary>一次实时预览帧：原始像素（抽选要用）+ 给界面显示的位图（缩过，轻量）。</summary>
+    public sealed record PreviewFrame(byte[] Pixels, int Width, int Height, Bitmap? Display);
+
+    /// <summary>
+    /// 抓一帧给交互式框选窗口预览。摄像头保持热着，收尾由窗口关闭时调 <see cref="ReleasePreview"/>。
+    /// </summary>
+    /// <remarks>
+    /// 只续保活时间、不在这里安排关闭定时器：预览期间窗口会连着抓帧，
+    /// 每帧都排一个关闭任务只会让摄像头反复开关、画面闪烁。
+    /// </remarks>
+    public static async Task<PreviewFrame?> GrabPreviewFrameAsync(PickerSettings settings)
+    {
+        await Gate.WaitAsync();
+        try
+        {
+            if (!await EnsureCameraAsync(settings, allowShared: true))
+            {
+                return null;
+            }
+
+            var frame = await GrabFrameAsync();
+
+            // 共享模式开着却读不到画面：退回独占再试一帧，别让框选窗口空白。
+            if (frame is null && _openShared)
+            {
+                if (!await EnsureCameraAsync(settings, allowShared: false))
+                {
+                    return null;
+                }
+
+                frame = await GrabFrameAsync();
+            }
+
+            if (frame is null)
+            {
+                return null;
+            }
+
+            var (pixels, width, height) = frame.Value;
+            _lastUsed = DateTime.UtcNow;
+            // 展示图缩到 960 宽就够框选用了；检测仍用原始像素，远处的小脸不丢。
+            var display = await ToAvaloniaBitmapAsync(pixels, width, height, 960);
+            return new PreviewFrame(pixels, width, height, display);
+        }
+        catch (Exception)
+        {
+            return null;
+        }
+        finally
+        {
+            Gate.Release();
+        }
+    }
+
+    /// <summary>预览窗口关掉后调用，让摄像头按「保持开启」设置正常收尾。</summary>
+    public static void ReleasePreview(PickerSettings settings) => Touch(settings);
+
+    /// <summary>
+    /// 从用户框选的那一帧直接抽人——所见即所得，不重新抓帧，避免「框的是这一帧、抽的是下一帧」。
+    /// </summary>
+    /// <param name="region">框选区域，整帧像素坐标。</param>
+    /// <param name="count">一次抽几个人像。超出框内人脸数时按人脸数封顶。</param>
+    public static async Task<ShotResult> PickFromRegionAsync(PreviewFrame frame, FaceBox region,
+        PickerSettings settings, string pluginDirectory, string configFolder, int count)
+    {
+        await Gate.WaitAsync();
+        try
+        {
+            // 抽选这一下也续一次保活，但关闭交给窗口的 ReleasePreview 统一安排。
+            Touch(settings, scheduleIdleClose: false);
+            return await DetectAndPickAsync(frame.Pixels, frame.Width, frame.Height, region,
+                settings, pluginDirectory, configFolder, count, false, 0, 0, true, _openShared,
+                "所选范围内未检测到人脸");
+        }
+        catch (Exception ex)
+        {
+            return Fail(ex.Message);
+        }
+        finally
+        {
+            Gate.Release();
+        }
+    }
+
+    /// <summary>检测 + 裁切 + 抽人 + 落盘。普通拍照与交互式框选共用这一份核心。</summary>
+    private static async Task<ShotResult> DetectAndPickAsync(
+        byte[] pixels, int width, int height, FaceBox? region,
+        PickerSettings settings, string pluginDirectory, string configFolder,
+        int count, bool annotate, long openMs, long captureMs, bool wasWarm, bool shared,
+        string noFaceMessage)
+    {
+        // 局部抽选：只把选中的一块送进人脸检测。框坐标随后换算回整帧，
+        // 这样裁人像、画检测框、回避最近抽过的人全都还是按整帧坐标走。
+        var detectPixels = pixels;
+        var detectWidth = width;
+        var detectHeight = height;
+        var offsetX = 0;
+        var offsetY = 0;
+        if (region is not null)
+        {
+            (detectPixels, detectWidth, detectHeight) = Crop(pixels, width, height, region);
+            offsetX = region.X;
+            offsetY = region.Y;
+        }
+
+        var clock = Stopwatch.StartNew();
+        List<FaceBox> faces;
+        try
+        {
+            faces = Detect(detectPixels, detectWidth, detectHeight, settings, pluginDirectory);
+            if (offsetX != 0 || offsetY != 0)
+            {
+                for (var i = 0; i < faces.Count; i++)
+                {
+                    var face = faces[i];
+                    faces[i] = face with { X = face.X + offsetX, Y = face.Y + offsetY };
+                }
+            }
+        }
+        catch (Exception ex)
+        {
+            return new ShotResult
+            {
+                Success = false,
+                Message = $"检测未能启动:{ex.Message}",
+                FrameWidth = width,
+                FrameHeight = height,
+                OpenMs = openMs,
+                CaptureMs = captureMs,
+                WasWarm = wasWarm,
+                Shared = shared
+            };
+        }
+
+        var detectMs = clock.ElapsedMilliseconds;
+
+        var annotated = annotate ? await RenderAnnotatedAsync(pixels, width, height, faces) : null;
+
+        if (faces.Count == 0)
+        {
+            return new ShotResult
+            {
+                Success = false,
+                Message = noFaceMessage,
+                FrameWidth = width,
+                FrameHeight = height,
+                FaceCount = 0,
+                OpenMs = openMs,
+                CaptureMs = captureMs,
+                DetectMs = detectMs,
+                WasWarm = wasWarm,
+                Shared = shared,
+                Annotated = annotated
+            };
+        }
+
+        // 一次抽多人：从同一帧里挑互不重复的几张脸，各自裁一张人像。
+        // Choose 每次都会记进 Recent，所以同一次连抽也不会撞到同一个人。
+        var take = Math.Clamp(count <= 0 ? 1 : count, 1, faces.Count);
+        var chosenFaces = ChooseMany(faces, width, height, settings, take);
+        var portraits = new List<Bitmap>(take);
+        // B 版特写用的原始像素：和展示的人像取自同一个裁切框，保证存下来的就是「抽到的人」。
+        var closeups = new List<(byte[] Pixels, int Width, int Height)>(take);
+        foreach (var face in chosenFaces)
+        {
+            var area = Expand(face, width, height, settings);
+            var portrait = await CropAsync(pixels, width, height, area);
+            if (portrait is null)
+            {
+                continue;
+            }
+
+            portraits.Add(portrait);
+            if (settings.SavePhotos)
+            {
+                try
+                {
+                    closeups.Add(Crop(pixels, width, height, area));
+                }
+                catch (Exception)
+                {
+                    // 单张特写取不到不影响其它照片。
+                }
+            }
+        }
+
+        if (portraits.Count == 0)
+        {
+            return new ShotResult
+            {
+                Success = false,
+                Message = "人像裁切失败",
+                FrameWidth = width,
+                FrameHeight = height,
+                FaceCount = faces.Count,
+                OpenMs = openMs,
+                CaptureMs = captureMs,
+                DetectMs = detectMs,
+                WasWarm = wasWarm,
+                Shared = shared,
+                Annotated = annotated
+            };
+        }
+
+        // 路径要带回去：抽选记录里得写清楚 B 版特写存在哪儿，事后才找得到人。
+        SavedPhotos? saved = null;
+        if (settings.SavePhotos)
+        {
+            saved = await SavePhotosAsync(pixels, width, height, closeups, settings, configFolder);
+        }
+
+        return new ShotResult
+        {
+            Success = true,
+            Message = portraits.Count > 1
+                ? $"从 {faces.Count} 人中抽取 {portraits.Count} 人"
+                : $"从 {faces.Count} 人中抽取一人",
+            FrameWidth = width,
+            FrameHeight = height,
+            FaceCount = faces.Count,
+            OpenMs = openMs,
+            CaptureMs = captureMs,
+            DetectMs = detectMs,
+            WasWarm = wasWarm,
+            Shared = shared,
+            Portrait = portraits[0],
+            Portraits = portraits,
+            Annotated = annotated,
+            FullPhotoPath = saved?.FullImagePath,
+            CloseupPhotoPaths = saved?.CloseupPaths?.ToArray() ?? Array.Empty<string>()
+        };
     }
 
     private static ShotResult Fail(string message) => new() { Success = false, Message = message };
@@ -414,9 +604,15 @@ internal static class CameraPicker
     }
 
     /// <summary>记一次使用时间，并按设置安排空闲关闭。</summary>
-    private static void Touch(PickerSettings settings)
+    private static void Touch(PickerSettings settings, bool scheduleIdleClose = true)
     {
         _lastUsed = DateTime.UtcNow;
+
+        // 交互式预览期间每帧都在取图，关摄像头由窗口结束时统一安排，这里只续时间。
+        if (!scheduleIdleClose)
+        {
+            return;
+        }
 
         var keepAlive = Math.Clamp(settings.CameraKeepAliveSeconds, 0, 3600);
         _idleTimer?.Dispose();
@@ -524,21 +720,63 @@ internal static class CameraPicker
         }
     }
 
-    private static async Task SavePhotoAsync(byte[] pixels, int width, int height, string configFolder)
+    /// <summary>
+    /// 保存一次抽选的两版照片：A 版是整帧原图，B 版是聚焦抽中者的特写（与展示的人像同源）。
+    /// 一次抽多人时 B 版依次为 -B.png、-B2.png、-B3.png……
+    /// </summary>
+    /// <returns>
+    /// 实际写成功的路径。全部失败返回 null；A 版写成功、B 版中途失败时返回已成功的部分，
+    /// 这样记录里不会出现「指向一个不存在的图片」的路径。
+    /// </returns>
+    private static async Task<SavedPhotos?> SavePhotosAsync(byte[] full, int fullWidth, int fullHeight,
+        List<(byte[] Pixels, int Width, int Height)> closeups,
+        PickerSettings settings, string configFolder)
     {
+        SavedPhotos? saved = null;
         try
         {
-            var dir = Path.Combine(configFolder, "照片");
+            var dir = string.IsNullOrWhiteSpace(settings.PhotoSaveDirectory)
+                ? Path.Combine(configFolder, "照片")
+                : settings.PhotoSaveDirectory.Trim();
             Directory.CreateDirectory(dir);
-            var path = Path.Combine(dir, $"{DateTime.Now:yyyyMMdd-HHmmss}.png");
-            await using var file = File.Create(path);
-            using var stream = await EncodePngAsync(pixels, width, height);
-            await stream.AsStreamForRead().CopyToAsync(file);
+
+            // 同一秒连抽时把时间戳往后顺延，避免把上一组 A/B 覆盖掉。
+            var stamp = DateTime.Now;
+            for (var i = 0; i < 60 && File.Exists(Path.Combine(dir,
+                     stamp.ToString("yyyyMMdd-HHmmss") + "-A.png")); i++)
+            {
+                stamp = stamp.AddSeconds(1);
+            }
+
+            var name = stamp.ToString("yyyyMMdd-HHmmss");
+            var fullPath = Path.Combine(dir, name + "-A.png");
+            await WritePngAsync(fullPath, full, fullWidth, fullHeight);
+
+            var closeupPaths = new List<string>(closeups.Count);
+            saved = new SavedPhotos(fullPath, closeupPaths);
+
+            for (var i = 0; i < closeups.Count; i++)
+            {
+                var (pixels, width, height) = closeups[i];
+                var suffix = i == 0 ? "-B.png" : $"-B{i + 1}.png";
+                var path = Path.Combine(dir, name + suffix);
+                await WritePngAsync(path, pixels, width, height);
+                closeupPaths.Add(path);
+            }
         }
         catch (Exception)
         {
-            // 存不上不影响抽人。
+            // 存不上不影响抽人，也不把没写成的路径记进历史。
         }
+
+        return saved;
+    }
+
+    private static async Task WritePngAsync(string path, byte[] bgra, int width, int height)
+    {
+        await using var file = File.Create(path);
+        using var stream = await EncodePngAsync(bgra, width, height);
+        await stream.AsStreamForRead().CopyToAsync(file);
     }
 
     #endregion
@@ -586,6 +824,23 @@ internal static class CameraPicker
         }
 
         return FaceModel.Merge(found);
+    }
+
+    /// <summary>
+    /// 把设置里的归一化选区换算成整帧像素框。太小的选区强制留 32×32，
+    /// 免得拖了一个两像素宽的框却完全检测不到人。
+    /// </summary>
+    private static FaceBox? PhotoRegion(PickerSettings settings, int width, int height)
+    {
+        var left = Math.Clamp(settings.PhotoRegionLeft, 0, 0.98);
+        var top = Math.Clamp(settings.PhotoRegionTop, 0, 0.98);
+        var right = Math.Clamp(settings.PhotoRegionRight, left + 0.02, 1);
+        var bottom = Math.Clamp(settings.PhotoRegionBottom, top + 0.02, 1);
+        var x = (int)Math.Round(left * width);
+        var y = (int)Math.Round(top * height);
+        var w = Math.Min(Math.Max(32, (int)Math.Round(right * width) - x), width - x);
+        var h = Math.Min(Math.Max(32, (int)Math.Round(bottom * height) - y), height - y);
+        return w >= 32 && h >= 32 ? new FaceBox(x, y, w, h, 0) : null;
     }
 
     private static IEnumerable<FaceBox> Tiles(int width, int height, int grid)
@@ -770,6 +1025,25 @@ internal static class CameraPicker
         }
     }
 
+    /// <summary>
+    /// 一次挑出互不重复的几张脸。逐个把抽中的从池子里移除，避免同一帧里出现两张一样的脸。
+    /// </summary>
+    private static List<FaceBox> ChooseMany(List<FaceBox> faces, int width, int height,
+        PickerSettings settings, int count)
+    {
+        var pool = faces.ToList();
+        var result = new List<FaceBox>(count);
+        for (var i = 0; i < count && pool.Count > 0; i++)
+        {
+            var picked = Choose(pool, width, height, settings);
+            result.Add(picked);
+            // FaceBox 是 record，值相等就认作同一张脸；这里只移除一个，不影响后面重抽。
+            pool.Remove(picked);
+        }
+
+        return result;
+    }
+
     private static (double X, double Y) Center(FaceBox face, int width, int height) =>
         (width <= 0 ? 0 : (face.X + face.Width / 2.0) / width,
          height <= 0 ? 0 : (face.Y + face.Height / 2.0) / height);
@@ -799,7 +1073,8 @@ internal static class CameraPicker
         return stream;
     }
 
-    private static async Task<Bitmap?> ToAvaloniaBitmapAsync(byte[] bgra, int width, int height)
+    private static async Task<Bitmap?> ToAvaloniaBitmapAsync(byte[] bgra, int width, int height,
+        int maxWidth = 0)
     {
         try
         {
@@ -807,6 +1082,11 @@ internal static class CameraPicker
             var memory = new MemoryStream();
             await stream.AsStreamForRead().CopyToAsync(memory);
             memory.Position = 0;
+            if (maxWidth > 0 && width > maxWidth)
+            {
+                return Bitmap.DecodeToWidth(memory, maxWidth);
+            }
+
             return new Bitmap(memory);
         }
         catch (Exception)
