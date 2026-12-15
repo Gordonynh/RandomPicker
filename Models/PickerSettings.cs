@@ -92,7 +92,12 @@ public class PickerSettings
     /// 拿一张看台照片实测：0.5 检出 97 人，0.7 检出 60 人，
     /// 而 OpenCV 默认的 0.9 只有 1 人——那个默认值在人多的场景下完全不能用。
     /// </remarks>
+#if STANDALONE
+    // 独立版默认：0.51 + 分块检测，Gordon 在教室实测效果最好（2026-12-15）。
+    public double FaceScoreThreshold { get; set; } = 0.51;
+#else
     public double FaceScoreThreshold { get; set; } = 0.5;
+#endif
 
     /// <summary>
     /// 分块检测。
@@ -102,7 +107,11 @@ public class PickerSettings
     /// （实测 97 → 132），代价是每块一次推理。<b>默认关</b>——单次推理已经够用，
     /// 而且只要 60 ms 左右。
     /// </remarks>
+#if STANDALONE
+    public bool UseTiledDetection { get; set; } = true;
+#else
     public bool UseTiledDetection { get; set; }
+#endif
 
     /// <summary>分块的边数（3 = 切成 3×3）。</summary>
     public int TileGrid { get; set; } = 3;

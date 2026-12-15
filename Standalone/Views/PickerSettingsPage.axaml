@@ -80,7 +80,7 @@
                                        Description="调低可检测到更多人，也更易误检。">
                 <controls:SettingsExpander.Footer>
                     <StackPanel Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
-                        <Slider Width="160" Minimum="0.05" Maximum="0.95" TickFrequency="0.05"
+                        <Slider Width="160" Minimum="0.05" Maximum="0.95" TickFrequency="0.01"
                                 IsSnapToTickEnabled="True" VerticalAlignment="Center"
                                 Value="{Binding Threshold, Mode=TwoWay}"/>
                         <TextBlock VerticalAlignment="Center" MinWidth="54"
