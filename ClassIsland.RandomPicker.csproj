@@ -81,9 +81,11 @@
     </ItemGroup>
 
     <ItemGroup>
-        <None Include="manifest.yml" CopyToOutputDirectory="PreserveNewest" />
-        <None Include="README.md" CopyToOutputDirectory="PreserveNewest" />
-        <None Include="icon.png" CopyToOutputDirectory="PreserveNewest" Condition="Exists('icon.png')" />
+        <!-- Always 而不是 PreserveNewest：复制会带上源文件的时间戳，改了 manifest 之后
+             可能被判成「输出已是最新」而跳过，打出来的包里还是旧版本号（ElofHew 在 #4 里踩过）。 -->
+        <None Include="manifest.yml" CopyToOutputDirectory="Always" />
+        <None Include="README.md" CopyToOutputDirectory="Always" />
+        <None Include="icon.png" CopyToOutputDirectory="Always" Condition="Exists('icon.png')" />
     </ItemGroup>
 
     <!-- 每次 Build 顺手打插件包：cipx/ClassIsland.RandomPicker.cipx，拖进 ClassIsland 窗口就能装。
