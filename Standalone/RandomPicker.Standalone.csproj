@@ -83,4 +83,12 @@
         <AvaloniaResource Include="..\icon.png" Link="Assets\icon.png" />
     </ItemGroup>
 
+    <ItemGroup>
+        <!-- 可选的内置名单：本地放一份 Standalone/builtin-roster.txt（一行一个名字）再构建，
+             名单就打进 exe，首次运行时写进 名单.txt。这份文件是真实姓名，已加进 .gitignore，
+             不能提交到仓库；没有它时构建照常，程序用原来的示例名单。 -->
+        <EmbeddedResource Include="builtin-roster.txt" LogicalName="BuiltInRoster.txt"
+                          Condition="Exists('builtin-roster.txt')" />
+    </ItemGroup>
+
 </Project>

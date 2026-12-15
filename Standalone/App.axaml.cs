@@ -1,6 +1,8 @@
 using System;
 using System.Diagnostics;
 using System.IO;
+using System.Linq;
+using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
 using Avalonia;
@@ -42,6 +44,7 @@ public partial class App : Application
         if (ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop)
         {
             Directory.CreateDirectory(ConfigFolder);
+            SeedBuiltInRoster(Path.Combine(ConfigFolder, "名单.txt"));
 
             _host = new PickerHostService(ConfigFolder);
             _host.SettingsRequested += (_, _) => OpenSettings();
@@ -64,6 +67,57 @@ public partial class App : Application
         }
 
         base.OnFrameworkInitializationCompleted();
+    }
+
+    /// <summary>
+    /// 把构建时内置的名单写进名单文件。
+    /// </summary>
+    /// <remarks>
+    /// 只在名单文件还不存在、或者还是那份「张三 李四 王五」示例时写入；
+    /// 用户自己改过的名单不会被覆盖。没有内置名单（仓库里的默认构建）时什么都不做。
+    /// </remarks>
+    private static void SeedBuiltInRoster(string rosterPath)
+    {
+        try
+        {
+            using var stream = typeof(App).Assembly.GetManifestResourceStream("BuiltInRoster.txt");
+            if (stream is null)
+            {
+                return;
+            }
+
+            using var reader = new StreamReader(stream, Encoding.UTF8);
+            var builtIn = reader.ReadToEnd()
+                .Split('\n')
+                .Select(x => x.Trim())
+                .Where(x => x.Length > 0 && !x.StartsWith('#'))
+                .ToList();
+            if (builtIn.Count == 0)
+            {
+                return;
+            }
+
+            if (File.Exists(rosterPath))
+            {
+                string[] sample = ["张三", "李四", "王五"];
+                var current = File.ReadAllLines(rosterPath, Encoding.UTF8)
+                    .Select(x => x.Trim())
+                    .Where(x => x.Length > 0 && !x.StartsWith('#'));
+                if (current.Any(x => !sample.Contains(x)))
+                {
+                    return;
+                }
+            }
+
+            File.WriteAllLines(rosterPath,
+                new[] { "# 内置名单。一行一个名字，保存后自动生效。", "# 以 # 开头的行和空行会被忽略。", "" }
+                    .Concat(builtIn),
+                new UTF8Encoding(false));
+        }
+        catch (Exception)
+        {
+            // 写不进去就用原来的名单，不影响启动。
+        }
     }
 
     private void SetupTray(IClassicDesktopStyleApplicationLifetime desktop)

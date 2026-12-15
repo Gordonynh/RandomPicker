@@ -2,3 +2,4 @@ bin/
 obj/
 *.user
 .vs/
+Standalone/builtin-roster.txt
