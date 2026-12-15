@@ -54,10 +54,21 @@ public class PickerSettings
     /// <summary>中央大字停留秒数。</summary>
     public double RevealSeconds { get; set; } = 2.5;
 
-    /// <summary>悬浮窗位置（物理像素）。NaN 表示还没摆过，用默认位置。</summary>
+    /// <summary>悬浮窗位置（物理像素）。int.MinValue 表示还没摆过，用默认位置。</summary>
     public int WindowX { get; set; } = int.MinValue;
 
+    /// <summary>悬浮窗位置的纵坐标（物理像素）。没摆过时同 <see cref="WindowX"/>。</summary>
     public int WindowY { get; set; } = int.MinValue;
+
+    /// <summary>
+    /// 记下 <see cref="WindowX"/>/<see cref="WindowY"/> 时那块屏幕的宽度（物理像素）。
+    /// 下次启动时所有屏幕的尺寸都对不上，说明分辨率变过，坐标作废、回默认位置。
+    /// int.MinValue 表示旧配置没记过，按「没变过」处理。
+    /// </summary>
+    public int WindowScreenWidth { get; set; } = int.MinValue;
+
+    /// <summary>记下位置时那块屏幕的高度（物理像素）。判定规则见 <see cref="WindowScreenWidth"/>。</summary>
+    public int WindowScreenHeight { get; set; } = int.MinValue;
 
     /// <summary>「不重复」模式下本轮已经抽到过的人。</summary>
     public List<string> DrawnThisRound { get; set; } = new();
