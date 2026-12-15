@@ -51,6 +51,7 @@ public static class ContextMenuCatalog
         new ContextMenuItemMeta("reload-roster", "重新载入名单", GroupRoster),
         new ContextMenuItemMeta("switch-roster", "切换名单", GroupRoster),
         new ContextMenuItemMeta("window-size", "悬浮窗大小", GroupAppearance),
+        new ContextMenuItemMeta("animation", "抽选动画", GroupAppearance),
         new ContextMenuItemMeta("after-pick", "抽中之后", GroupAppearance),
         new ContextMenuItemMeta("set-default-pos", "把当前位置设为默认", GroupPosition),
         new ContextMenuItemMeta("restore-pos", "还原到默认位置", GroupPosition),

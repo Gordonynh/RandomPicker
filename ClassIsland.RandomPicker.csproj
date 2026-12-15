@@ -63,6 +63,19 @@
     </ItemGroup>
 
     <ItemGroup>
+        <!-- 测试代码（tests/，来自 #2）不属于插件主体，整块剔除，免得被当成插件源码编译。 -->
+        <Compile Remove="tests/**" />
+        <None Remove="tests/**" />
+        <EmbeddedResource Remove="tests/**" />
+        <AvaloniaResource Remove="tests/**" />
+    </ItemGroup>
+
+    <ItemGroup>
+        <!-- 测试项目要直接测插件里 internal 的几何计算与抽选状态，只放开给这一个程序集。 -->
+        <InternalsVisibleTo Include="ClassIsland.RandomPicker.Tests" />
+    </ItemGroup>
+
+    <ItemGroup>
         <None Include="manifest.yml" CopyToOutputDirectory="PreserveNewest" />
         <None Include="README.md" CopyToOutputDirectory="PreserveNewest" />
         <None Include="icon.png" CopyToOutputDirectory="PreserveNewest" Condition="Exists('icon.png')" />

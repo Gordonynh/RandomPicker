@@ -25,7 +25,7 @@ public sealed record RosterEntry(string Name, double Weight);
 /// 没写就是 1。名字里含有 <c>*</c> 但后面不是纯数字的（如 <c>A*B</c>）仍按普通名字处理。
 /// 设置页里可以为每个名字单独覆盖权重，覆盖值优先于名单文件。
 /// </remarks>
-public class RosterService
+public class RosterService : IDisposable
 {
     private string _rosterPath;
     private FileSystemWatcher? _watcher;
@@ -272,6 +272,9 @@ public class RosterService
     /// </remarks>
     public List<string> PickMany(PickerSettings settings, int count)
     {
+        // 设置对象不该是 null；真传了 null 就在这里抛出带参数名的异常（来自 #2 的防御）。
+        ArgumentNullException.ThrowIfNull(settings);
+
         if (_entries.Count == 0 || count <= 0)
         {
             return [];
@@ -395,12 +398,17 @@ public class RosterService
     /// <summary>「不重复」模式下手动开始新一轮。</summary>
     public static void ResetRound(PickerSettings settings)
     {
+        // 喵~防御：和 Pick 一样，设置对象不允许为 null，早报错比晚报错好定位。
+        ArgumentNullException.ThrowIfNull(settings);
         settings.DrawnThisRound.Clear();
     }
 
     /// <summary>本轮还剩多少人没抽到。</summary>
     public int RemainingInRound(PickerSettings settings)
     {
+        // 喵~防御：设置对象不允许为 null，否则下面读 Mode 时就会崩。
+        ArgumentNullException.ThrowIfNull(settings);
+
         if (settings.Mode != PickMode.NoRepeat)
         {
             return _names.Count;

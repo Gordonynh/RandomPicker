@@ -170,6 +170,9 @@ public class PickerWindow : Window
 
     /// <summary>用户要求打开「局部拍照抽人」——实时画面 + 手动拖框，抽完即关。</summary>
     public event EventHandler? PhotoRegionPickRequested;
+    /// <summary>用户请求跳过正在播的抽选动画。</summary>
+    /// <remarks>只在钮处于「跳」的状态时才会触发；跳过只是不看表演，不改变谁被抽中。</remarks>
+    public event EventHandler? SkipRequested;
 
     /// <summary>设置被菜单改动，需要持久化。</summary>
     public event EventHandler? SettingsChanged;
@@ -261,7 +264,8 @@ public class PickerWindow : Window
     /// <summary>刷新圆钮上的剩余人数 / 组数。</summary>
     public void RefreshCounter()
     {
-        if (_busy)
+        // 忙碌期间钮上显示的是状态而不是人数，别把它刷掉。
+        if (_busy != PickerBusyKind.None)
         {
             return;
         }
@@ -304,27 +308,39 @@ public class PickerWindow : Window
     }
 
     /// <summary>
-    /// 拍照抽人的忙碌态。
+    /// 悬浮钮的忙碌态。
     /// </summary>
     /// <remarks>
-    /// 开摄像头 + 拍照 + 检测要一两秒，钮上必须有反馈，
+    /// 拍照要开摄像头、跑检测，抽选动画要播好几秒，这两种情况钮上都必须有反馈，
     /// 否则用户会以为没点上而反复戳。
     /// </remarks>
-    public void SetBusy(bool busy)
+    public void SetBusy(PickerBusyKind kind)
     {
         NoteActivity();
-        _busy = busy;
-        if (busy)
+        _busy = kind;
+        switch (kind)
         {
-            _label.Text = "📷";
-            _counter.Text = "拍摄中";
-            return;
-        }
+            case PickerBusyKind.Shooting:
+                // 拍照途中：换成相机图标，说明正在拍。
+                _label.Text = "📷";
+                _counter.Text = "拍摄中";
+                return;
 
-        RefreshCounter();
+            case PickerBusyKind.Animating:
+                // 动画途中：这一下点击不再是「再抽一次」，而是「跳过动画」。
+                // 钮上直接写「跳」，用户一眼就知道点下去能跳过，不用等它慢慢播完。
+                _label.Text = "跳";
+                _counter.Text = "跳过";
+                return;
+
+            default:
+                // 忙完了：把「抽」和剩余人数刷回来（这个时机正好是结果出现的时候）。
+                RefreshCounter();
+                return;
+        }
     }
 
-    private bool _busy;
+    private PickerBusyKind _busy;
 
     /// <summary>临时提示的回滚定时器（如「课间禁用」）。</summary>
     private DispatcherTimer? _flashTimer;
@@ -877,7 +893,16 @@ public class PickerWindow : Window
         }
         else if (e.InitialPressMouseButton is MouseButton.Left or MouseButton.None)
         {
-            PickRequested?.Invoke(this, EventArgs.Empty);
+            // 动画正在播的时候，这一下不是「再抽一次」，而是「跳过动画」——
+            // 钮上此刻显示的也是「跳」。抽选本身早就定好了，跳过只是不看表演。
+            if (_busy == PickerBusyKind.Animating)
+            {
+                SkipRequested?.Invoke(this, EventArgs.Empty);
+            }
+            else
+            {
+                PickRequested?.Invoke(this, EventArgs.Empty);
+            }
         }
 
         e.Handled = true;
@@ -959,6 +984,7 @@ public class PickerWindow : Window
         }
     }
 
+
     /// <summary>
     /// 菜单内容。每次打开都重新构建，勾选状态和剩余人数才是当前的。
     /// 显示哪些项、按什么顺序显示，由 <see cref="PickerSettings.ContextMenuItems"/> 决定。
@@ -970,6 +996,7 @@ public class PickerWindow : Window
         var mode = new RadioGroup("picker.mode" + suffix);
         var size = new RadioGroup("picker.size" + suffix);
         var hold = new RadioGroup("picker.hold" + suffix);
+        var anim = new RadioGroup("picker.anim" + suffix);
         var roster = new RadioGroup("picker.roster" + suffix);
         var photoCount = new RadioGroup("picker.photoCount" + suffix);
 
@@ -1052,6 +1079,27 @@ public class PickerWindow : Window
                         () => SetSize(PickerSize.Medium)),
                     size.Add("大", _settings.Size == PickerSize.Large,
                         () => SetSize(PickerSize.Large))
+                }
+            },
+            "animation" => new MenuItem
+            {
+                Header = "抽选动画",
+                ItemsSource = new object[]
+                {
+                    // 五选一：样式本身在设置页里也能改，这里是为了随手切。
+                    anim.Add("无动画", _settings.AnimationStyle == RevealAnimationStyle.None,
+                        () => SetAnimation(RevealAnimationStyle.None)),
+                    anim.Add("滚动名字", _settings.AnimationStyle == RevealAnimationStyle.Scroll,
+                        () => SetAnimation(RevealAnimationStyle.Scroll)),
+                    anim.Add("CSGO 开箱", _settings.AnimationStyle == RevealAnimationStyle.Csgo,
+                        () => SetAnimation(RevealAnimationStyle.Csgo)),
+                    anim.Add("老虎机", _settings.AnimationStyle == RevealAnimationStyle.Slot,
+                        () => SetAnimation(RevealAnimationStyle.Slot)),
+                    anim.Add("拼多多转盘", _settings.AnimationStyle == RevealAnimationStyle.Wheel,
+                        () => SetAnimation(RevealAnimationStyle.Wheel)),
+                    new Separator(),
+                    // 时长不放在菜单里：菜单只负责随手切样式，调时长去设置页。
+                    Header("时长在「设置 → 随机抽选」里调")
                 }
             },
             "after-pick" => new MenuItem
@@ -1212,6 +1260,14 @@ public class PickerWindow : Window
     private void SetHold(double seconds)
     {
         _settings.RevealSeconds = seconds;
+        SettingsChanged?.Invoke(this, EventArgs.Empty);
+    }
+
+    /// <summary>切换抽选动画样式。</summary>
+    private void SetAnimation(RevealAnimationStyle style)
+    {
+        _settings.AnimationStyle = style;
+        // 通知宿主服务把设置落盘。
         SettingsChanged?.Invoke(this, EventArgs.Empty);
     }
 

@@ -39,6 +39,9 @@ public class PickerHostService : IHostedService
     /// <summary>拍照抽人正在跑。摄像头开一次要一两秒，这期间再点就直接忽略。</summary>
     private bool _shooting;
 
+    /// <summary>抽选动画正在播。这期间再点也直接忽略——不然结果会被后一次抽选顶掉。</summary>
+    private bool _animating;
+
     private PickerSettings _settings = new();
     private RosterService? _roster;
     private RosterService? _textRoster;
@@ -414,6 +417,14 @@ public class PickerHostService : IHostedService
 
         _settings.ActiveRosterIndex = ClampIndex(_settings.ActiveRosterIndex, list.Count);
     }
+    /// 设置被改动并落盘之后触发。
+    /// </summary>
+    /// <remarks>
+    /// 右键菜单和设置页改的是<b>同一份</b>设置，但两边都是「谁改谁负责刷新自己」——
+    /// 于是从菜单改完动画样式，已经打开着的设置页不会知道，下拉框还停在旧的一档上，
+    /// 看起来就是「两处选择不一致」。这条事件用来把改动广播出去。
+    /// </remarks>
+    public event EventHandler? SettingsSaved;
 
     public Task StartAsync(CancellationToken cancellationToken)
     {
@@ -468,6 +479,8 @@ public class PickerHostService : IHostedService
         SaveSettingsInternal();
         Dispatcher.UIThread.Post(() =>
         {
+            // 插件要停了，正在播的动画会被掐掉——同一个理由，标记得手动清。
+            ReleaseAnimation();
             RevealWindow.CloseCurrent();
             _window?.Close();
             _window = null;
@@ -554,6 +567,8 @@ public class PickerHostService : IHostedService
         _window = new PickerWindow(_settings, _roster, this);
         _window.PickRequested += (_, _) => RequestPick(PickRequest.FromWindow());
         _window.PhotoRegionPickRequested += (_, _) => OpenPhotoRegionPick();
+        // 动画播到一半时点钮，含义是「跳过动画」，而不是「再抽一次」。
+        _window.SkipRequested += (_, _) => RevealWindow.SkipAnimation();
         _window.SettingsChanged += (_, _) => SaveSettingsInternal();
         _window.HideRequested += (_, _) => SetFloatingWindowVisible(false);
         _window.Show();
@@ -578,6 +593,8 @@ public class PickerHostService : IHostedService
         }
         else
         {
+            // 藏起来时正在播的动画会被掐掉，掐掉的动画不会再回调收尾，「正在播」的标记得手动清。
+            ReleaseAnimation();
             RevealWindow.CloseCurrent();
             _window?.SetHidden(true);
         }
@@ -1053,6 +1070,9 @@ public class PickerHostService : IHostedService
     {
         _window?.CapturePosition();
         _settings.Save(_settingsPath);
+        // 广播出去，让设置页把自己刷成最新值。
+        // 悬浮钮右键菜单和设置页是同一份设置的两个入口，两边显示必须一致。
+        SettingsSaved?.Invoke(this, EventArgs.Empty);
     }
 
     #region 抽选记录与课程状态
@@ -1159,6 +1179,12 @@ public class PickerHostService : IHostedService
 
     private void ExecutePick(PickRequest request)
     {
+        // 上一轮还在演的时候再点没有意义：结果已经定好了，硬插进去只会让画面和中选者对不上。
+        if (_animating)
+        {
+            return;
+        }
+
         if (_roster is null)
         {
             return;
@@ -1397,10 +1423,10 @@ public class PickerHostService : IHostedService
         }
 
         SaveSettingsInternal();
-        _window?.RefreshCounter();
 
         if (names.Count == 0)
         {
+            _window?.RefreshCounter();
             // 名单是空的——与其静悄悄什么都不发生，不如直接把话说清楚。
             if (reveal)
             {
@@ -1411,34 +1437,78 @@ public class PickerHostService : IHostedService
         }
 
         var text = string.Join("、", names);
-        if (reveal)
+
+        // 抽选动画（来自 #2）：只给「中央大字、一次抽一人」这一种情况演。
+        // 结果上面已经定好了，动画只负责演；提醒、朗读、自动化事件都等动画结束才发，免得提前剧透。
+        var plan = reveal && names.Count == 1
+            ? RevealAnimationPlanner.Build(_settings.AnimationStyle, roster.Names, names[0], _settings)
+            : null;
+        if (plan is not null)
         {
-            // 一次抽多人时名字会很长，字小一点才放得下。
-            Reveal(text, isHint: false, note, names.Count > 1 ? 0.66 : 1.0);
+            _animating = true;
+            _window?.SetBusy(PickerBusyKind.Animating);
+            var hold = TimeSpan.FromSeconds(Math.Clamp(_settings.RevealSeconds, 0.5, 30));
+            RevealWindow.Play(plan, _settings.RevealFontSize, _window?.Accent ?? DefaultAccent, hold, () =>
+            {
+                _animating = false;
+                // SetBusy(None) 会顺手刷新剩余人数，这一刻才刷，否则等于提前剧透。
+                _window?.SetBusy(PickerBusyKind.None);
+                // 动画演完才算「这一抽」结束，打断判定从这一刻起算。
+                _lastPickAt = DateTime.UtcNow;
+                FinishRosterPick();
+            });
+            return;
         }
 
-        if (notify)
+        _window?.RefreshCounter();
+        FinishRosterPick();
+
+        void FinishRosterPick()
         {
-            SendNotification(text);
+            if (reveal)
+            {
+                // 一次抽多人时名字会很长，字小一点才放得下。
+                Reveal(text, isHint: false, note, names.Count > 1 ? 0.66 : 1.0);
+            }
+
+            if (notify)
+            {
+                SendNotification(text);
+            }
+
+            PublishPick(new PickEventArgs
+            {
+                Names = names,
+                DisplayText = text,
+                Source = ReferenceEquals(roster, _roster) ? PickSource.Roster : PickSource.Text,
+                Mode = request.Mode ?? originalMode,
+                Count = names.Count,
+                Note = note,
+                Origin = request.Origin,
+                SpeechEnabled = request.SpeechEnabled,
+                SpeechVoice = request.SpeechVoice,
+                SpeechRate = request.SpeechRate,
+                SpeechVolume = request.SpeechVolume,
+                RosterName = rosterName,
+                RosterIndex = rosterIndex,
+                RosterFileName = rosterFileName
+            });
+        }
+    }
+
+    /// <summary>
+    /// 解开「正在播动画」的封锁，并把悬浮钮恢复成剩余人数。
+    /// </summary>
+    /// <remarks>只在动画被中途掐掉的地方调用（藏窗口、插件停止）；正常播完的回调自己会解。</remarks>
+    private void ReleaseAnimation()
+    {
+        if (!_animating)
+        {
+            return;
         }
 
-        PublishPick(new PickEventArgs
-        {
-            Names = names,
-            DisplayText = text,
-            Source = ReferenceEquals(roster, _roster) ? PickSource.Roster : PickSource.Text,
-            Mode = request.Mode ?? originalMode,
-            Count = names.Count,
-            Note = note,
-            Origin = request.Origin,
-            SpeechEnabled = request.SpeechEnabled,
-            SpeechVoice = request.SpeechVoice,
-            SpeechRate = request.SpeechRate,
-            SpeechVolume = request.SpeechVolume,
-            RosterName = rosterName,
-            RosterIndex = rosterIndex,
-            RosterFileName = rosterFileName
-        });
+        _animating = false;
+        _window?.SetBusy(PickerBusyKind.None);
     }
 
     /// <summary>
@@ -1463,7 +1533,7 @@ public class PickerHostService : IHostedService
         }
 
         _shooting = true;
-        _window?.SetBusy(true);
+        _window?.SetBusy(PickerBusyKind.Shooting);
 
         var count = Math.Clamp(request.Count <= 0 ? 1 : request.Count, 1, 12);
         var reveal = request.ShowCenterReveal ?? _settings.ShowCenterReveal;
@@ -1476,7 +1546,7 @@ public class PickerHostService : IHostedService
             Dispatcher.UIThread.Post(() =>
             {
                 _shooting = false;
-                _window?.SetBusy(false);
+                _window?.SetBusy(PickerBusyKind.None);
 
                 if (result.Success && result.Portraits.Count > 0)
                 {
