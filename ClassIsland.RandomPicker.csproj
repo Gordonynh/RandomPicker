@@ -63,6 +63,14 @@
     </ItemGroup>
 
     <ItemGroup>
+        <!-- Standalone/ 是独立版 exe 的工程，自己链接这里的源码；插件构建时不能把它扫进来。 -->
+        <Compile Remove="Standalone\**" />
+        <AvaloniaXaml Remove="Standalone\**" />
+        <None Remove="Standalone\**" />
+        <EmbeddedResource Remove="Standalone\**" />
+    </ItemGroup>
+
+    <ItemGroup>
         <None Include="manifest.yml" CopyToOutputDirectory="PreserveNewest" />
         <None Include="README.md" CopyToOutputDirectory="PreserveNewest" />
         <None Include="icon.png" CopyToOutputDirectory="PreserveNewest" Condition="Exists('icon.png')" />

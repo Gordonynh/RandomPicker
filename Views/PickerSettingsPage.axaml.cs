@@ -8,13 +8,17 @@ using Avalonia.Interactivity;
 using Avalonia.Markup.Xaml;
 using Avalonia.Media.Imaging;
 using Avalonia.Threading;
-using ClassIsland.Core.Abstractions.Controls;
-using ClassIsland.Core.Attributes;
 using ClassIsland.RandomPicker.Models;
 using ClassIsland.RandomPicker.Services;
+#if STANDALONE
+using Avalonia.Controls;
+#else
+using ClassIsland.Core.Abstractions.Controls;
+using ClassIsland.Core.Attributes;
 using ClassIsland.Shared;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
+#endif
 
 namespace ClassIsland.RandomPicker.Views;
 
@@ -30,8 +34,13 @@ namespace ClassIsland.RandomPicker.Views;
 /// 那个类是普通 POCO，不发变更通知；直接绑的话拖完滑块旁边的数字不会跟着变。
 /// 包装属性在写入之后顺手把关联的显示文字一起通知掉，还能立刻落盘。
 /// </remarks>
+#if STANDALONE
+// 独立版：同一份页面，放进程序自己的设置窗口里（见 Standalone/SettingsWindow.cs）。
+public partial class PickerSettingsPage : UserControl, INotifyPropertyChanged
+#else
 [SettingsPageInfo("gordon.randompicker", "随机抽选", "", "")]
 public partial class PickerSettingsPage : SettingsPageBase, INotifyPropertyChanged
+#endif
 {
     private readonly PickerHostService? _service;
 
@@ -41,12 +50,18 @@ public partial class PickerSettingsPage : SettingsPageBase, INotifyPropertyChang
 
     public PickerSettings Settings => _service?.Settings ?? new PickerSettings();
 
+#if STANDALONE
+    public PickerSettingsPage(PickerHostService service)
+    {
+        _service = service;
+#else
     public PickerSettingsPage()
     {
         _service = IAppHost.Host?.Services
             .GetServices<IHostedService>()
             .OfType<PickerHostService>()
             .FirstOrDefault();
+#endif
 
         DataContext = this;
         InitializeComponent();

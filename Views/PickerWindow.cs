@@ -149,6 +149,14 @@ public class PickerWindow : Window
     /// <summary>用户要求隐藏悬浮窗。</summary>
     public event EventHandler? HideRequested;
 
+#if STANDALONE
+    /// <summary>用户要打开设置窗口（独立版没有宿主设置页，入口放在菜单里）。</summary>
+    public event EventHandler? SettingsRequested;
+
+    /// <summary>用户要退出程序。</summary>
+    public event EventHandler? ExitRequested;
+#endif
+
     #region 外观
 
     /// <summary>当前主题色，取自应用已生成的 <c>SystemAccentColor</c>。</summary>
@@ -528,11 +536,14 @@ public class PickerWindow : Window
                         _settings.ShowCenterReveal = value;
                         SettingsChanged?.Invoke(this, EventArgs.Empty);
                     }),
+#if !STANDALONE
+                    // 独立版没有 ClassIsland 主界面可以发提醒，这一项不显示。
                     Toggle("发送 ClassIsland 提醒", _settings.ShowNotification, value =>
                     {
                         _settings.ShowNotification = value;
                         SettingsChanged?.Invoke(this, EventArgs.Empty);
                     }),
+#endif
                     new Separator(),
                     Choice("停留 1.5 秒", HoldGroup, Math.Abs(_settings.RevealSeconds - 1.5) < 0.01,
                         () => SetHold(1.5)),
@@ -544,7 +555,13 @@ public class PickerWindow : Window
             },
             new Separator(),
 
+#if STANDALONE
+            Item("设置…", () => SettingsRequested?.Invoke(this, EventArgs.Empty)),
+            Item("隐藏悬浮窗", () => HideRequested?.Invoke(this, EventArgs.Empty)),
+            Item("退出", () => ExitRequested?.Invoke(this, EventArgs.Empty))
+#else
             Item("隐藏悬浮窗", () => HideRequested?.Invoke(this, EventArgs.Empty))
+#endif
         ];
     }
 

@@ -111,6 +111,31 @@
 并由定时器反复调用 `SetWindowPos(HWND_TOPMOST)` 顶回去。
 全是文档化的公开 API，不改系统设置，也不碰别的进程。
 
+## 独立版（不装 ClassIsland 也能用）
+
+`Standalone/` 是同一套功能的独立 Windows 程序：一个 `RandomPicker.exe`，双击就跑，不需要安装 ClassIsland，也不需要装 .NET。
+悬浮窗、右键菜单、三种模式、拍照抽人、中央大字和设置页都和插件版共用同一份代码，用法一样。
+
+和插件版不同的地方：
+
+- **没有「发送 ClassIsland 提醒」**：没有 ClassIsland 主界面可发，菜单里这一项去掉了，抽中只弹中央大字
+- **设置页在自己的窗口里**：右键菜单 →「设置…」，或托盘图标 →「设置…」
+- **托盘图标**：单击叫回悬浮窗；右键有显示悬浮窗 / 设置 / 打开名单文件 / 退出。右键菜单里也多了「退出」
+- **隐藏后叫回来**：点托盘图标，或者再双击一次 exe（只会运行一份，第二次双击只是把悬浮窗叫出来）
+- **配置目录**：`%APPDATA%\RandomPicker`，里面是 `settings.json`、`名单.txt`、`名单-文字.txt`。
+  从插件版搬过来，把 ClassIsland 插件配置目录里的这几个文件复制过去即可
+- 开机自启需要自己把 exe 的快捷方式放进「启动」文件夹（`Win+R` → `shell:startup`）
+
+首次运行会把内置的运行库和人脸模型解压到临时目录，所以第一次启动慢一两秒。
+
+从源码构建（Windows 或 Linux 均可，产物是 win-x64 单文件 exe）：
+
+```
+dotnet publish Standalone/RandomPicker.Standalone.csproj -c Release
+```
+
+产物在 `Standalone/bin/Release/net8.0-windows10.0.19041.0/win-x64/publish/RandomPicker.exe`。
+
 ## 开源信息
 
 - 仓库：<https://github.com/Gordonynh/RandomPicker>　·　MIT 协议

@@ -115,6 +115,14 @@ public sealed class TopmostEnforcer : IDisposable
             return;
         }
 
+        // 窗口被 Hide() 藏起来时不能再顶：SetWindowPos 带 SWP_SHOWWINDOW 会把它在系统层面
+        // 重新显示出来，而 Avalonia 仍认为它是隐藏的——结果就是一个置顶却点不动的空壳（issue #5）。
+        if (!_window.IsVisible)
+        {
+            _yielded = false;
+            return;
+        }
+
         var yield = !_exclusive && ExclusiveOverlay.IsActive;
         if (yield && _yielded)
         {

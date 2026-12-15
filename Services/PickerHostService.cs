@@ -4,12 +4,14 @@ using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using Avalonia.Threading;
-using ClassIsland.Core.Models.Notification;
 using ClassIsland.RandomPicker.Models;
 using ClassIsland.RandomPicker.Views;
+using Microsoft.Extensions.Hosting;
+#if !STANDALONE
+using ClassIsland.Core.Models.Notification;
 using ClassIsland.Shared;
 using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.Hosting;
+#endif
 
 namespace ClassIsland.RandomPicker.Services;
 
@@ -29,8 +31,10 @@ public class PickerHostService : IHostedService
     private RosterService? _roster;
     private PickerWindow? _window;
 
+#if !STANDALONE
     /// <summary>上一条还在播的提醒。连着抽人时先把它取消掉，免得在主界面上排队堆积。</summary>
     private NotificationRequest? _lastRequest;
+#endif
 
     public PickerHostService(string pluginConfigFolder)
     {
@@ -50,8 +54,14 @@ public class PickerHostService : IHostedService
     public string ConfigFolder => _configFolder;
 
     /// <summary>插件自己所在的目录。ONNX Runtime 和人脸模型都在这儿。</summary>
+#if STANDALONE
+    // 独立版打成单文件 exe，运行时整包解压到临时目录，Assembly.Location 可能是空的；
+    // AppContext.BaseDirectory 指向的就是解压目录，模型和 onnxruntime.dll 都在那儿。
+    public static string PluginDirectory => AppContext.BaseDirectory;
+#else
     public static string PluginDirectory =>
         Path.GetDirectoryName(typeof(PickerHostService).Assembly.Location) ?? string.Empty;
+#endif
 
     /// <summary>把设置存盘。设置页改完调一下。</summary>
     public void SaveSettings() => SaveSettingsInternal();
@@ -102,8 +112,38 @@ public class PickerHostService : IHostedService
             // 藏起来之后还能从「设置 → 提醒 → 随机抽选」那边知道插件还在，
             // 想叫回来重启 ClassIsland 就行。
         };
+#if STANDALONE
+        _window.SettingsRequested += (_, _) => SettingsRequested?.Invoke(this, EventArgs.Empty);
+        _window.ExitRequested += (_, _) => ExitRequested?.Invoke(this, EventArgs.Empty);
+#endif
         _window.Show();
     }
+
+#if STANDALONE
+    /// <summary>右键菜单里点了「设置」。独立版没有宿主的设置窗口，由程序入口自己开。</summary>
+    public event EventHandler? SettingsRequested;
+
+    /// <summary>右键菜单里点了「退出」。</summary>
+    public event EventHandler? ExitRequested;
+
+    /// <summary>
+    /// 把藏起来的悬浮窗叫回来。托盘图标和「再次双击 exe」都走这里——
+    /// 插件版要重启 ClassIsland 才能叫回来，独立版没有宿主可重启。
+    /// </summary>
+    public void ShowPicker()
+    {
+        if (_window is null)
+        {
+            ShowPickerWindow();
+            return;
+        }
+
+        if (!_window.IsVisible)
+        {
+            _window.Show();
+        }
+    }
+#endif
 
     private void SaveSettingsInternal()
     {
@@ -242,10 +282,12 @@ public class PickerHostService : IHostedService
             Reveal(name, isHint: false, note);
         }
 
+#if !STANDALONE
         if (_settings.ShowNotification)
         {
             SendNotification(name);
         }
+#endif
     }
 
     private void Reveal(string text, bool isHint, string? note = null)
@@ -262,6 +304,7 @@ public class PickerHostService : IHostedService
     private static readonly Avalonia.Media.Color DefaultAccent =
         Avalonia.Media.Color.FromRgb(0x5B, 0x8D, 0xEF);
 
+#if !STANDALONE
     private void SendNotification(string name)
     {
         // 提供方是宿主用 AddHostedService 建的，这里按类型把那一份取回来。
@@ -296,4 +339,5 @@ public class PickerHostService : IHostedService
         _lastRequest = request;
         provider.ShowNotification(request);
     }
+#endif
 }
