@@ -6,6 +6,7 @@ using System.Security.Cryptography;
 using System.Threading;
 using System.Threading.Tasks;
 using Avalonia.Threading;
+using ClassIsland.RandomPicker.Interop;
 using ClassIsland.RandomPicker.Models;
 using ClassIsland.RandomPicker.Views;
 using Microsoft.Extensions.Hosting;
@@ -83,6 +84,9 @@ public class PickerHostService : IHostedService
 
     /// <summary>每 15 秒瞄一眼是不是到了用户配置的定时还原时刻。</summary>
     private DispatcherTimer? _scheduleTimer;
+
+    /// <summary>隐藏后靠自定义位置手势叫回悬浮窗的全局鼠标钩子。</summary>
+    private GestureRestoreHook? _gestureHook;
 
     /// <summary>当天已经执行过的定时还原时刻，避免同一分钟里反复还原。</summary>
     private string _lastRestoreSlot = string.Empty;
@@ -445,6 +449,15 @@ public class PickerHostService : IHostedService
     {
         _settings = PickerSettings.Load(_settingsPath);
         NormalizeRosters();
+        // 姿态模式必须有模型：老配置开着但模型文件不在时自动关掉，免得开关显示开着却识别不了。
+        if (_settings.EnablePosePriority && !PoseModel.IsModelPresent(_configFolder))
+        {
+            _settings.EnablePosePriority = false;
+            SaveSettingsInternal();
+        }
+
+        // 启动时按设置清理一次：改完规则不抽人也能生效，不必等到下一次抽选。
+        _history.ApplyAutoCleanup(_settings);
         // 用已存的隐藏状态初始化，避免启动瞬间误触发「当显示/隐藏时」。
         _lastPublishedVisible = !_settings.HideFloatingWindow;
         _roster = new RosterService(RosterPath);
@@ -482,6 +495,7 @@ public class PickerHostService : IHostedService
         }
 
         StartScheduleTimer();
+        ApplyGestureRestore();
         return Task.CompletedTask;
     }
 
@@ -492,6 +506,8 @@ public class PickerHostService : IHostedService
         _http = null;
         _scheduleTimer?.Stop();
         _scheduleTimer = null;
+        _gestureHook?.Dispose();
+        _gestureHook = null;
 
         SaveSettingsInternal();
         Dispatcher.UIThread.Post(() =>
@@ -655,6 +671,79 @@ public class PickerHostService : IHostedService
             .FirstOrDefault();
         svc?.ApplyHotkey();
 #endif
+    }
+
+    /// <summary>设置页改动后统一热应用：全屏置顶开关、姿态模型缓存、手势钩子。</summary>
+    public void ApplyNewFeatureSettings()
+    {
+        _window?.SetFullscreenKeepVisible(_settings.FullscreenKeepVisible);
+        RefreshPoseModel();
+        ApplyGestureRestore();
+    }
+
+    /// <summary>姿态模型是否已在配置目录里（设置页显示下载状态）。</summary>
+    public bool IsPoseModelPresent => PoseModel.IsModelPresent(_configFolder);
+
+    /// <summary>
+    /// 按需下载姿态模型。返回是否成功；下载完释放旧实例，下次拍照会用新模型。
+    /// </summary>
+    public async Task<bool> DownloadPoseModelAsync(IProgress<double>? progress = null)
+    {
+        var ok = await PoseModel.EnsureModelAsync(_configFolder, progress);
+        if (ok)
+        {
+            CameraPicker.ResetPoseModel();
+        }
+        return ok;
+    }
+
+    /// <summary>开启/关闭姿态优先后，设置页调用以释放模型缓存（关闭时省内存）。</summary>
+    public void RefreshPoseModel()
+    {
+        if (!_settings.EnablePosePriority)
+        {
+            CameraPicker.ResetPoseModel();
+        }
+    }
+
+    /// <summary>
+    /// 按当前设置启用/停用「自定义位置手势恢复」全局鼠标钩子。
+    /// 设置页改完区域、方式或参数后调用即可热更新，无需重启。
+    /// </summary>
+    public void ApplyGestureRestore()
+    {
+        _gestureHook?.Dispose();
+        _gestureHook = null;
+
+        if (!_settings.EnableGestureRestore)
+        {
+            return;
+        }
+
+        try
+        {
+            _gestureHook = new GestureRestoreHook(
+                _settings.GestureRegionLeft, _settings.GestureRegionTop,
+                _settings.GestureRegionRight, _settings.GestureRegionBottom,
+                _settings.GestureRestoreMode, _settings.GestureClickCount,
+                _settings.GestureClickWindow, _settings.GestureHoldSeconds,
+                () =>
+                {
+                    // 钩子回调在系统线程上，必须切回 UI 线程再碰窗口。
+                    Dispatcher.UIThread.Post(() =>
+                    {
+                        if (_settings.HideFloatingWindow)
+                        {
+                            SetFloatingWindowVisible(true);
+                        }
+                    });
+                });
+        }
+        catch (Exception)
+        {
+            // 钩子注册失败（权限/平台）就静默失效，不影响其它入口。
+            _gestureHook = null;
+        }
     }
 
 #if STANDALONE

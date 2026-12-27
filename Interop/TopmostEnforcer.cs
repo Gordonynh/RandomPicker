@@ -23,8 +23,11 @@ namespace ClassIsland.RandomPicker.Interop;
 public sealed class TopmostEnforcer : IDisposable
 {
     private const int GwlExStyle = -20;
+    private const int GwlStyle = -16;
     private const int WsExToolWindow = 0x00000080;
     private const int WsExNoActivate = 0x08000000;
+    private const int WsCaption = 0x00C00000;
+    private const uint MonitorDefaultToNearest = 2;
 
     private static readonly IntPtr HwndTopmost = new(-1);
     private static readonly IntPtr HwndNoTopmost = new(-2);
@@ -32,6 +35,16 @@ public sealed class TopmostEnforcer : IDisposable
     private const uint SwpNoSize = 0x0001;
     private const uint SwpNoMove = 0x0002;
     private const uint SwpNoActivate = 0x0010;
+
+    /// <summary>
+    /// 全屏视频期间用的短间隔。普通 1 秒太慢——播放器切全屏时会在几帧内
+    /// 把自己提到最前，悬浮窗要跟着在零点几秒内顶回去，否则看着就是「消失了」。
+    /// </summary>
+    private static readonly TimeSpan FullscreenInterval = TimeSpan.FromMilliseconds(200);
+    private static readonly TimeSpan NormalInterval = TimeSpan.FromSeconds(1);
+
+    /// <summary>正常置顶的周期计数：每 5 个 tick 检一次前台是否全屏，省掉频繁 Win32 调用。</summary>
+    private int _tickCount;
     // 注意：这里不能用 SWP_SHOWWINDOW(0x0040)。
     // 该标志会「显示窗口」，置顶定时器每隔一秒重申一次，用户刚 Hide() 掉的悬浮窗
     // 会被下一次 tick 重新显示出来——这就是「点击隐藏后不生效」的根因。
@@ -42,6 +55,8 @@ public sealed class TopmostEnforcer : IDisposable
     private readonly bool _preventActivation;
     private readonly bool _exclusive;
     private IntPtr _handle;
+    /// <summary>本窗口句柄，用于排除「前台就是自己」的情况。</summary>
+    private IntPtr _windowHandle;
 
     /// <summary>上一次让位之后有没有恢复置顶。避免每个 tick 都重复调同一个 SetWindowPos。</summary>
     private bool _yielded;
@@ -69,7 +84,76 @@ public sealed class TopmostEnforcer : IDisposable
         _preventActivation = preventActivation;
         _exclusive = exclusive;
         _timer = new DispatcherTimer { Interval = interval ?? TimeSpan.FromSeconds(1) };
-        _timer.Tick += (_, _) => Reassert();
+        _timer.Tick += (_, _) => Tick();
+    }
+
+    /// <summary>
+    /// 每个 tick：检测前台全屏状态、必要时刷新句柄、重申置顶。
+    /// 全屏视频时用短间隔把悬浮窗尽快顶回来，退出全屏后恢复普通间隔。
+    /// </summary>
+    private void Tick()
+    {
+        if (_tickCount++ % 5 == 0)
+        {
+            // 全屏切换有时会让顶层窗口的 HWND 变化（重建/换 monitor），顺手刷新一下。
+            var current = _window.TryGetPlatformHandle()?.Handle ?? IntPtr.Zero;
+            if (current != IntPtr.Zero && current != _handle)
+            {
+                _handle = current;
+            }
+
+            var wantsFast = IsForegroundFullscreen();
+            var target = wantsFast ? FullscreenInterval : NormalInterval;
+            if (_timer.Interval != target)
+            {
+                _timer.Interval = target;
+            }
+        }
+
+        Reassert();
+    }
+
+    /// <summary>
+    /// 前台窗口是否处于全屏独占状态（覆盖整个虚拟屏且无边框）。
+    /// 用于在该状态下加快置顶重申，抵消播放器把悬浮窗压下去的行为。
+    /// </summary>
+    /// <summary>由创建方注入：全屏视频时是否加快置顶（对应设置开关）。默认开。</summary>
+    public bool FullscreenKeepVisible { get; set; } = true;
+
+    private bool IsForegroundFullscreen()
+    {
+        if (!FullscreenKeepVisible || !OperatingSystem.IsWindows())
+        {
+            return false;
+        }
+
+        try
+        {
+            var hwnd = GetForegroundWindow();
+            if (hwnd == IntPtr.Zero || hwnd == _windowHandle)
+            {
+                return false;
+            }
+
+            var monitor = MonitorFromWindow(hwnd, MonitorDefaultToNearest);
+            var info = new MonitorInfo { CbSize = (uint)Marshal.SizeOf<MonitorInfo>() };
+            if (!GetMonitorInfo(monitor, ref info))
+            {
+                return false;
+            }
+
+            GetWindowRect(hwnd, out var rect);
+            var style = GetWindowLong(hwnd, GwlStyle);
+            var hasCaption = (style & WsCaption) != 0;
+            var m = info.Monitor;
+
+            return !hasCaption && rect.Left <= m.Left && rect.Top <= m.Top &&
+                   rect.Right >= m.Right - 1 && rect.Bottom >= m.Bottom - 1;
+        }
+        catch (Exception)
+        {
+            return false;
+        }
     }
 
     /// <summary>
@@ -84,6 +168,7 @@ public sealed class TopmostEnforcer : IDisposable
         }
 
         _handle = _window.TryGetPlatformHandle()?.Handle ?? IntPtr.Zero;
+        _windowHandle = _handle;
         if (_handle == IntPtr.Zero)
         {
             return;
@@ -193,4 +278,31 @@ public sealed class TopmostEnforcer : IDisposable
 
     [DllImport("user32.dll", SetLastError = true, EntryPoint = "SetWindowLongW")]
     private static extern int SetWindowLong(IntPtr hWnd, int nIndex, int dwNewLong);
+
+    [DllImport("user32.dll")]
+    private static extern IntPtr GetForegroundWindow();
+
+    [DllImport("user32.dll")]
+    private static extern bool GetWindowRect(IntPtr hWnd, out Rect lpRect);
+
+    [DllImport("user32.dll")]
+    private static extern IntPtr MonitorFromWindow(IntPtr hwnd, uint dwFlags);
+
+    [DllImport("user32.dll", CharSet = CharSet.Auto)]
+    private static extern bool GetMonitorInfo(IntPtr hMonitor, ref MonitorInfo lpmi);
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct Rect
+    {
+        public int Left, Top, Right, Bottom;
+    }
+
+    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Auto)]
+    private struct MonitorInfo
+    {
+        public uint CbSize;
+        public Rect Monitor;
+        public Rect WorkArea;
+        public uint Flags;
+    }
 }

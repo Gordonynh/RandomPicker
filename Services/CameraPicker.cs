@@ -74,10 +74,17 @@ public sealed class ShotResult
     /// <summary>这次抽选存下来的 A 版整帧全图完整路径。</summary>
     public string? FullPhotoPath { get; init; }
 
+    /// <summary>
+    /// 「试拍一次」可选显示的姿态识别结果（每个人识别到的动作/姿态）。
+    /// 普通抽选不走试拍展示，这里为空；只有设置里开了「试拍显示姿态」才填。
+    /// </summary>
+    public string PoseInfo { get; init; } = string.Empty;
+
     public string Diagnostics =>
         $"画面 {FrameWidth}×{FrameHeight}，检测到 {FaceCount} 人，用时 {TotalMs / 1000.0:F1} 秒" +
         (WasWarm ? "（摄像头已开启）" : $"（其中开摄像头 {OpenMs / 1000.0:F1} 秒）") +
-        (Shared ? "，共享模式" : string.Empty);
+        (Shared ? "，共享模式" : string.Empty) +
+        (string.IsNullOrEmpty(PoseInfo) ? string.Empty : "\n" + PoseInfo);
 }
 
 /// <summary>
@@ -120,6 +127,18 @@ internal static class CameraPicker
 
     private static FaceModel? _model;
     private static string? _modelError;
+
+    /// <summary>姿态识别模型（按需下载，只在启用姿态优先时加载）。</summary>
+    private static PoseModel? _poseModel;
+    private static string? _poseModelError;
+
+    /// <summary>设置页/宿主调用：释放姿态模型（关闭功能或重下模型时用）。</summary>
+    public static void ResetPoseModel()
+    {
+        _poseModel?.Dispose();
+        _poseModel = null;
+        _poseModelError = null;
+    }
 
     /// <summary>收到 Alesco 班级的信号后，多长时间内不再打开摄像头。</summary>
     public static readonly TimeSpan YieldDuration = TimeSpan.FromSeconds(60);
@@ -360,6 +379,38 @@ internal static class CameraPicker
 
         var detectMs = clock.ElapsedMilliseconds;
 
+        // 姿态识别：试拍展示和优先抽取共用同一次推理，避免重复跑模型。
+        // 用整帧坐标：此时 faces 已换算回整帧，姿态检测也必须在整帧上跑才能配对。
+        var wantPose = (annotate && settings.TrialShowPoseInfo) ||
+                       (settings.EnablePosePriority &&
+                        (settings.PosePreferSleeping || settings.PosePreferHeadDown || settings.PosePreferHiding));
+        List<PoseResult>? poses = null;
+        if (wantPose && _poseModelError is null)
+        {
+            try
+            {
+                _poseModel ??= PoseModel.Load(configFolder);
+                poses = _poseModel.Detect(pixels, width, height,
+                    (float)Math.Clamp(settings.PoseConfidence, 0.1, 0.95),
+                    (float)Math.Clamp(settings.PoseKeyPointConfidence, 0.1, 0.95));
+            }
+            catch (Exception ex)
+            {
+                _poseModelError = ex is FileNotFoundException
+                    ? "姿态模型未下载"
+                    : "姿态模型加载失败：" + ex.Message + "；请到「拍照抽人：姿态优先」重新下载姿态模型";
+            }
+        }
+
+        // 试拍展示：把每个检出人脸配到姿态框，列出识别到的动作。
+        var poseInfo = annotate && settings.TrialShowPoseInfo
+            ? BuildTrialPoseInfo(faces, poses, width, height)
+            : string.Empty;
+
+        // 姿态优先抽取：只对拍照人生效。把开启了优先的那类人（睡觉/低头/躲藏）挑出来，
+        // 只从他们里抽；没有命中就照常从全体抽。试拍也走同一套识别结果。
+        faces = ApplyPosePriority(faces, poses, settings, width, height);
+
         var annotated = annotate ? await RenderAnnotatedAsync(pixels, width, height, faces) : null;
 
         if (faces.Count == 0)
@@ -376,7 +427,8 @@ internal static class CameraPicker
                 DetectMs = detectMs,
                 WasWarm = wasWarm,
                 Shared = shared,
-                Annotated = annotated
+                Annotated = annotated,
+                PoseInfo = poseInfo
             };
         }
 
@@ -424,7 +476,8 @@ internal static class CameraPicker
                 DetectMs = detectMs,
                 WasWarm = wasWarm,
                 Shared = shared,
-                Annotated = annotated
+                Annotated = annotated,
+                PoseInfo = poseInfo
             };
         }
 
@@ -453,7 +506,8 @@ internal static class CameraPicker
             Portraits = portraits,
             Annotated = annotated,
             FullPhotoPath = saved?.FullImagePath,
-            CloseupPhotoPaths = saved?.CloseupPaths?.ToArray() ?? Array.Empty<string>()
+            CloseupPhotoPaths = saved?.CloseupPaths?.ToArray() ?? Array.Empty<string>(),
+            PoseInfo = poseInfo
         };
     }
 
@@ -782,6 +836,110 @@ internal static class CameraPicker
     #endregion
 
     #region 检测
+
+    /// <summary>
+    /// 姿态框与人脸框配对：人脸中心落在姿态框内优先认，否则取中心最近的一个。
+    /// 姿态框是像素坐标、人脸中心是归一化坐标，这里统一成归一化再比。
+    /// </summary>
+    private static PoseResult? MatchPose(FaceBox face, IReadOnlyList<PoseResult> poses, int width, int height)
+    {
+        var (fcx, fcy) = Center(face, width, height);
+        PoseResult? match = null;
+        var best = double.MaxValue;
+        foreach (var pose in poses)
+        {
+            var pcx = (pose.Box.X + pose.Box.W / 2) / Math.Max(1, width);
+            var pcy = (pose.Box.Y + pose.Box.H / 2) / Math.Max(1, height);
+            var left = pose.Box.X / Math.Max(1, width);
+            var top = pose.Box.Y / Math.Max(1, height);
+            var right = (pose.Box.X + pose.Box.W) / Math.Max(1, width);
+            var bottom = (pose.Box.Y + pose.Box.H) / Math.Max(1, height);
+            var inside = fcx >= left && fcx <= right && fcy >= top && fcy <= bottom;
+            var dist = Math.Sqrt((fcx - pcx) * (fcx - pcx) + (fcy - pcy) * (fcy - pcy));
+            var metric = inside ? dist * 0.01 : dist;
+            if (metric < best)
+            {
+                best = metric;
+                match = pose;
+            }
+        }
+        return match;
+    }
+
+    /// <summary>
+    /// 姿态优先抽取：把命中「用户开启了优先」姿态的人脸挑出来，只从他们里抽。
+    /// 用 DetectAndPickAsync 里已经算好的 poses，不重复推理；没有命中就照常从全体抽。
+    /// </summary>
+    private static List<FaceBox> ApplyPosePriority(List<FaceBox> faces, List<PoseResult>? poses,
+        PickerSettings settings, int width, int height)
+    {
+        if (!settings.EnablePosePriority || faces.Count == 0 || poses is null || poses.Count == 0)
+        {
+            return faces;
+        }
+
+        var wanted = PoseKind.None;
+        if (settings.PosePreferSleeping) wanted |= PoseKind.Sleeping;
+        if (settings.PosePreferHeadDown) wanted |= PoseKind.HeadDown;
+        if (settings.PosePreferHiding) wanted |= PoseKind.Hiding;
+        if (wanted == PoseKind.None)
+        {
+            return faces;
+        }
+
+        var preferred = new List<FaceBox>();
+        foreach (var face in faces)
+        {
+            var match = MatchPose(face, poses, width, height);
+            if (match is not null && (match.Kinds & wanted) != 0)
+            {
+                preferred.Add(face);
+            }
+        }
+
+        return preferred.Count > 0 ? preferred : faces;
+    }
+
+    /// <summary>
+    /// 「试拍一次」的姿态展示文案：逐人列出识别到的动作/姿态，没配到姿态框或姿态正常也如实说明。
+    /// 只做展示，不影响抽选；模型不可用/未下载时给出可操作的提示。
+    /// </summary>
+    private static string BuildTrialPoseInfo(List<FaceBox> faces, List<PoseResult>? poses,
+        int width, int height)
+    {
+        if (poses is null)
+        {
+            var reason = string.IsNullOrEmpty(_poseModelError) ? "姿态模型未就绪" : _poseModelError;
+            return $"动作识别：{reason}。请到下方「拍照抽人：姿态优先」里下载姿态模型（约 13 MB）。";
+        }
+
+        if (poses.Count == 0)
+        {
+            return "动作识别：画面里没有识别到人体姿态（模型已就绪，但没检出人）。";
+        }
+
+        var lines = new List<string>();
+        for (var i = 0; i < faces.Count; i++)
+        {
+            var match = MatchPose(faces[i], poses, width, height);
+            if (match is null)
+            {
+                lines.Add($"　人 {i + 1}：未匹配到姿态框");
+                continue;
+            }
+
+            var kinds = new List<string>();
+            if (match.Has(PoseKind.Sleeping)) kinds.Add("趴桌/睡觉");
+            if (match.Has(PoseKind.HeadDown)) kinds.Add("低头");
+            if (match.Has(PoseKind.Hiding)) kinds.Add("躲藏/遮挡");
+            var label = kinds.Count > 0 ? string.Join("、", kinds) : "正常（未识别到异常姿态）";
+            lines.Add($"　人 {i + 1}：{label}（人体置信度 {match.Score:F2}，可见点 {match.VisiblePoints}/17）");
+        }
+
+        var unmatched = Math.Max(0, poses.Count - faces.Count);
+        var suffix = unmatched > 0 ? $"（另有 {unmatched} 个姿态框未对应到人脸）" : string.Empty;
+        return "动作识别：\n" + (lines.Count > 0 ? string.Join("\n", lines) : "　未检出人脸") + suffix;
+    }
 
     private static List<FaceBox> Detect(byte[] pixels, int width, int height,
         PickerSettings settings, string pluginDirectory)

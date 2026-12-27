@@ -4,7 +4,7 @@ using ClassIsland.Core.Attributes;
 namespace ClassIsland.RandomPicker.Services;
 
 /// <summary>
-/// 随机抽选的提醒提供方。
+/// 随机抽选 的提醒提供方。
 /// </summary>
 /// <remarks>
 /// <c>INotificationHostService.ShowNotification</c> 是 internal 的，插件够不着；

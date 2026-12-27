@@ -1,3 +1,4 @@
+using System;
 using System.Reflection;
 using System.Runtime.Loader;
 using ClassIsland.Core.Abstractions;
@@ -11,7 +12,7 @@ using Microsoft.Extensions.Hosting;
 namespace ClassIsland.RandomPicker;
 
 /// <summary>
-/// 随机抽选插件入口。
+/// 随机抽选 插件入口。
 /// </summary>
 public class RandomPickerPlugin : PluginBase
 {

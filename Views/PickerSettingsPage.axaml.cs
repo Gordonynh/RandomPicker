@@ -8,7 +8,6 @@ using System.Linq;
 using System.Threading.Tasks;
 using Avalonia.Controls;
 using Avalonia.Interactivity;
-using Avalonia.Markup.Xaml;
 using Avalonia.Media.Imaging;
 using Avalonia.Platform.Storage;
 using Avalonia.Threading;
@@ -20,6 +19,8 @@ using ClassIsland.Core.Abstractions.Services;
 using ClassIsland.Core.Attributes;
 using ClassIsland.Core.Models.Automation;
 using ClassIsland.RandomPicker.Automation;
+using ClassIsland.RandomPicker.Interop;
+
 using ClassIsland.Shared;
 using ClassIsland.Shared.Models.Automation;
 using Microsoft.Extensions.DependencyInjection;
@@ -206,11 +207,21 @@ public partial class PickerSettingsPage : SettingsPageBase, INotifyPropertyChang
             history.Changed += OnHistoryChanged;
             Unloaded += (_, _) => history.Changed -= OnHistoryChanged;
         }
+        // 页面被关掉时如果还在拾取，务必摘掉全局钩子。
+        Unloaded += (_, _) => StopRegionPick();
+
+        // 手势 / 快捷键 / URL / 自动化改了悬浮窗显隐时，设置页开关也要跟着变。
+        var eventService = IAppHost.Host?.Services.GetService<PickerEventService>();
+        if (eventService is not null)
+        {
+            eventService.FloatingWindowVisibilityChanged += OnFloatingWindowVisibilityChanged;
+            Unloaded += (_, _) =>
+                eventService.FloatingWindowVisibilityChanged -= OnFloatingWindowVisibilityChanged;
+        }
+
 
         _ = LoadCamerasAsync();
     }
-
-    private void InitializeComponent() => AvaloniaXamlLoader.Load(this);
 
     #region 混合抽人 / 一次拍照多人
 
@@ -276,13 +287,35 @@ public partial class PickerSettingsPage : SettingsPageBase, INotifyPropertyChang
         {
             Settings.HideFloatingWindow = !value;
             _service?.SetFloatingWindowVisible(value);
-            Raise(nameof(FloatingWindowVisible), nameof(FloatingWindowSummary));
+            Raise(nameof(FloatingWindowVisible), nameof(FloatingWindowSummary), nameof(HeroFloatingState));
         }
     }
 
     public string FloatingWindowSummary => FloatingWindowVisible
         ? "悬浮窗正在显示。也可以在悬浮窗右键菜单里选「隐藏悬浮窗」。"
         : "悬浮窗已隐藏。打开上面的开关即可叫回来，无需重启 ClassIsland。";
+
+    /// <summary>顶部概览条：悬浮窗状态。</summary>
+    public string HeroFloatingState => FloatingWindowVisible ? "已开启" : "已隐藏";
+
+    /// <summary>顶部概览条：名单档案数量。</summary>
+    public string HeroRosterState => _service is null ? "—" : $"{_service.Profiles.Count} 份";
+
+    /// <summary>顶部概览条：当前抽选动画。</summary>
+    public string HeroAnimationState => Settings.AnimationStyle switch
+    {
+        RevealAnimationStyle.None => "无动画",
+        RevealAnimationStyle.Scroll => "滚动",
+        RevealAnimationStyle.Csgo => "CSGO",
+        RevealAnimationStyle.Slot => "老虎机",
+        RevealAnimationStyle.Wheel => "转盘",
+        _ => "—"
+    };
+    /// <summary>外部入口改了显隐（手势 / 快捷键 / URL / 自动化）后，刷新开关与摘要。</summary>
+    private void OnFloatingWindowVisibilityChanged(object? sender, FloatingWindowVisibilityEventArgs e) =>
+        Dispatcher.UIThread.Post(() =>
+            Raise(nameof(FloatingWindowVisible), nameof(FloatingWindowSummary), nameof(HeroFloatingState)));
+
 
     /// <summary>悬浮窗缩放系数（0.5 ~ 2.0），乘在尺寸档位的直径上。</summary>
     public double FloatingScale
@@ -1076,6 +1109,136 @@ public partial class PickerSettingsPage : SettingsPageBase, INotifyPropertyChang
 
     private void OnMaxHistoryLostFocus(object? sender, RoutedEventArgs e) =>
         MaxPickHistoryText = MaxHistoryBox?.Text ?? string.Empty;
+    #region 自动清理旧记录
+
+    private string _cleanupResult = string.Empty;
+
+    /// <summary>自动清理总开关。改完立刻按新规则扫一遍已有记录。</summary>
+    public bool AutoCleanupHistory
+    {
+        get => Settings.AutoCleanupHistory;
+        set
+        {
+            Settings.AutoCleanupHistory = value;
+            Save(nameof(CleanupSummary));
+            ApplyCleanupNow(quiet: true);
+        }
+    }
+
+    /// <summary>清理方式：0=按时间，1=按占用空间，2=两者都要。</summary>
+    public int CleanupModeIndex
+    {
+        get => Math.Clamp(Settings.HistoryCleanupMode, 0, 2);
+        set
+        {
+            Settings.HistoryCleanupMode = Math.Clamp(value, 0, 2);
+            Save(nameof(CleanupSummary));
+            ApplyCleanupNow(quiet: true);
+        }
+    }
+
+    /// <summary>保留最近多少天（1 ~ 3650）。用字符串绑，输入到一半不打断编辑。</summary>
+    public string HistoryKeepDaysText
+    {
+        get => Settings.HistoryKeepDays.ToString(CultureInfo.InvariantCulture);
+        set
+        {
+            if (!int.TryParse(value, NumberStyles.Integer, CultureInfo.InvariantCulture, out var days))
+            {
+                return;
+            }
+
+            var clamped = Math.Clamp(days, 1, 3650);
+            Settings.HistoryKeepDays = clamped;
+            Save(nameof(CleanupSummary));
+            if (clamped != days)
+            {
+                Raise(nameof(HistoryKeepDaysText));
+            }
+            // 不在这里清理：TextBox 每敲一个字符都会触发 setter，
+            // 输入 3650 时中间值 3 会把历史一下删掉大半。等失焦再清。
+        }
+    }
+
+    private void OnKeepDaysLostFocus(object? sender, RoutedEventArgs e)
+    {
+        HistoryKeepDaysText = KeepDaysBox?.Text ?? string.Empty;
+        ApplyCleanupNow(quiet: true);
+    }
+
+    /// <summary>记录最多占用多少 MB（0.1 ~ 100）。</summary>
+    public string HistoryKeepSizeMbText
+    {
+        get => Settings.HistoryKeepSizeMb.ToString(CultureInfo.InvariantCulture);
+        set
+        {
+            if (!double.TryParse(value, NumberStyles.Float, CultureInfo.InvariantCulture, out var size))
+            {
+                return;
+            }
+
+            var clamped = Math.Clamp(size, 0.1, 100);
+            Settings.HistoryKeepSizeMb = clamped;
+            Save(nameof(CleanupSummary));
+            if (Math.Abs(clamped - size) > 0.0001)
+            {
+                Raise(nameof(HistoryKeepSizeMbText));
+            }
+            // 同天数：失焦后再清，避免逐字符输入时误删。
+        }
+    }
+
+    private void OnKeepSizeLostFocus(object? sender, RoutedEventArgs e)
+    {
+        HistoryKeepSizeMbText = KeepSizeBox?.Text ?? string.Empty;
+        ApplyCleanupNow(quiet: true);
+    }
+
+    public string CleanupSummary
+    {
+        get
+        {
+            if (!Settings.AutoCleanupHistory)
+            {
+                return "关闭：旧记录只受「最多保留条数」限制。" +
+                       (string.IsNullOrEmpty(_cleanupResult) ? string.Empty : "\n" + _cleanupResult);
+            }
+
+            var rule = Settings.HistoryCleanupMode switch
+            {
+                0 => $"按时间：保留最近 {Settings.HistoryKeepDays} 天",
+                1 => $"按占用空间：记录最多 {Settings.HistoryKeepSizeMb:F1} MB",
+                _ => $"按时间 + 按占用空间：最近 {Settings.HistoryKeepDays} 天、最多 {Settings.HistoryKeepSizeMb:F1} MB"
+            };
+            return $"已开启：{rule}。抽选后、启动时自动执行。" +
+                   (string.IsNullOrEmpty(_cleanupResult) ? string.Empty : "\n" + _cleanupResult);
+        }
+    }
+
+    private void ApplyCleanupNow(bool quiet)
+    {
+        var removed = History?.ApplyAutoCleanup(Settings) ?? 0;
+        _cleanupResult = removed > 0
+            ? (quiet ? $"刚才自动清理了 {removed} 条。" : $"已清理 {removed} 条旧记录。")
+            : (quiet ? string.Empty : "没有需要清理的记录。");
+        Raise(nameof(CleanupSummary));
+        RefreshHistory();
+    }
+
+    private void OnCleanupHistoryNow(object? sender, RoutedEventArgs e)
+    {
+        if (!Settings.AutoCleanupHistory)
+        {
+            _cleanupResult = "请先打开「自动清理旧记录」开关。";
+            Raise(nameof(CleanupSummary));
+            return;
+        }
+
+        ApplyCleanupNow(quiet: false);
+    }
+
+    #endregion
+
 
     public string HistoryActionSummary
     {
@@ -1400,7 +1563,7 @@ public partial class PickerSettingsPage : SettingsPageBase, INotifyPropertyChang
 
             Settings.AnimationStyle = (RevealAnimationStyle)value;
             // 存盘并刷新说明文字，以及四个时长滑块各自的可用状态。
-            Save(nameof(AnimationSummary),
+            Save(nameof(AnimationSummary), nameof(HeroAnimationState),
                 nameof(IsScrollStyle), nameof(IsCsgoStyle), nameof(IsSlotStyle), nameof(IsWheelStyle));
         }
     }
@@ -1765,6 +1928,411 @@ public partial class PickerSettingsPage : SettingsPageBase, INotifyPropertyChang
             Save(nameof(PhotoSaveDirectory), nameof(PhotoSaveDirectorySummary));
         }
     }
+    #region 全屏可见 / 姿态优先 / 手势恢复
+
+    private string _poseDownloadStatus = string.Empty;
+    private double _poseDownloadProgress;
+    private bool _poseDownloading;
+    // 下载结束后置位，挡住排在 UI 队列里的迟到进度回调（否则 100% 会盖掉「已下载」）。
+    private bool _poseDownloadSettled;
+
+    /// <summary>全屏视频播放时保持悬浮窗可见。</summary>
+    public bool FullscreenKeepVisible
+    {
+        get => Settings.FullscreenKeepVisible;
+        set
+        {
+            Settings.FullscreenKeepVisible = value;
+            _service?.ApplyNewFeatureSettings();
+            Save();
+        }
+    }
+
+    public string FullscreenSummary => Settings.FullscreenKeepVisible
+        ? "已开启：检测到全屏独占窗口（视频/网课全屏）时，悬浮窗会加快置顶重申，保持可见。"
+        : "已关闭：全屏窗口可能盖住悬浮窗。";
+
+    // ---- 姿态优先抽取 ----
+
+    public bool EnablePosePriority
+    {
+        get => Settings.EnablePosePriority;
+        set
+        {
+            // 没模型就开不了：界面上开关是禁用的，这里再挡一道，防止绑定/老配置绕过。
+            if (value && !PoseModeToggleEnabled)
+            {
+                _poseDownloadStatus = _service?.IsPoseModelPresent == true
+                    ? "姿态模型正在下载，请等下载完成后再开启姿态模式。"
+                    : "请先下载姿态模型（约 13 MB），再开启姿态优先。";
+                Raise(nameof(PoseModelStatus), nameof(EnablePosePriority));
+                return;
+            }
+
+            Settings.EnablePosePriority = value;
+            _service?.ApplyNewFeatureSettings();
+            Save(nameof(PoseSummary), nameof(PoseModelStatus));
+        }
+    }
+
+    /// <summary>姿态模型就绪且不在下载中，才允许开启姿态优先。</summary>
+    public bool PoseModeToggleEnabled => !_poseDownloading && _service?.IsPoseModelPresent == true;
+
+    public bool PosePreferSleeping
+    {
+        get => Settings.PosePreferSleeping;
+        set { Settings.PosePreferSleeping = value; Save(nameof(PoseSummary)); }
+    }
+
+    public bool PosePreferHeadDown
+    {
+        get => Settings.PosePreferHeadDown;
+        set { Settings.PosePreferHeadDown = value; Save(nameof(PoseSummary)); }
+    }
+
+    public bool PosePreferHiding
+    {
+        get => Settings.PosePreferHiding;
+        set { Settings.PosePreferHiding = value; Save(nameof(PoseSummary)); }
+    }
+
+    public double PoseConfidence
+    {
+        get => Settings.PoseConfidence;
+        set { Settings.PoseConfidence = Math.Clamp(value, 0.1, 0.95); Save(nameof(PoseConfidenceText)); }
+    }
+
+    public string PoseConfidenceText => $"{Settings.PoseConfidence:F2}";
+
+    /// <summary>关键点置信度：低于此值的身体点视为看不见。调低可减少正常坐姿被误判为遮挡。</summary>
+    public double PoseKeyPointConfidence
+    {
+        get => Settings.PoseKeyPointConfidence;
+        set { Settings.PoseKeyPointConfidence = Math.Clamp(value, 0.15, 0.80); Save(nameof(PoseKeyPointConfidenceText)); }
+    }
+
+    public string PoseKeyPointConfidenceText => $"{Settings.PoseKeyPointConfidence:F2}";
+
+    public string PoseSummary
+    {
+        get
+        {
+            if (!Settings.EnablePosePriority)
+            {
+                return "关闭：拍照抽人按原逻辑从所有人里随机抽。";
+            }
+
+            var list = new List<string>();
+            if (Settings.PosePreferSleeping) list.Add("趴桌/睡觉");
+            if (Settings.PosePreferHeadDown) list.Add("低头");
+            if (Settings.PosePreferHiding) list.Add("躲藏/被遮挡");
+            var which = list.Count > 0 ? string.Join("、", list) : "（未选任何姿态）";
+            return $"拍照抽人时，检测到 {which} 的人会优先被抽中；画面里没有命中这些姿态时照常从全体抽。" +
+                   "只识别画面里看得到的人，闭眼、完全躲到桌下等识别不到。";
+        }
+    }
+
+    /// <summary>姿态模型下载状态文案。</summary>
+    public string PoseModelStatus =>
+        _poseDownloadStatus.Length > 0
+            ? _poseDownloadStatus
+            : (_service?.IsPoseModelPresent == true
+                ? "姿态模型已下载，可以开启姿态优先。"
+                : "姿态模型未下载（约 13 MB）。下载后才能开启姿态优先；不开这个功能就不下载、不占空间。");
+
+    public bool PoseDownloading
+    {
+        get => _poseDownloading;
+        set
+        {
+            _poseDownloading = value;
+            Raise(nameof(PoseDownloading), nameof(PoseDownloadButtonEnabled), nameof(PoseModeToggleEnabled));
+        }
+    }
+
+    public bool PoseDownloadButtonEnabled => !_poseDownloading;
+
+    public double PoseDownloadProgress => _poseDownloadProgress;
+
+    /// <summary>设置页「下载姿态模型」按钮。</summary>
+    public async void OnDownloadPoseModel(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
+    {
+        if (_service is null || PoseDownloading)
+        {
+            return;
+        }
+
+        // 模型已经在的话直接报完成，别再下载一遍，也别把状态写成 100%。
+        if (_service.IsPoseModelPresent)
+        {
+            _poseDownloadStatus = "姿态模型已下载，可以开启姿态优先。";
+            _poseDownloadProgress = 1;
+            Raise(nameof(PoseModelStatus), nameof(PoseModeToggleEnabled));
+            return;
+        }
+
+        _poseDownloadSettled = false;
+        PoseDownloading = true;
+        var progress = new Progress<double>(p =>
+        {
+            // 进度回调走 UI 队列，可能排在结束动作后面才到；那时不能再改状态。
+            if (_poseDownloadSettled)
+            {
+                return;
+            }
+
+            _poseDownloadProgress = p;
+            _poseDownloadStatus = p >= 1
+                ? "正在保存姿态模型…"
+                : $"正在下载姿态模型：{p:P0}";
+            Raise(nameof(PoseDownloadProgress), nameof(PoseModelStatus));
+        });
+
+        bool ok;
+        try
+        {
+            ok = await _service.DownloadPoseModelAsync(progress);
+        }
+        catch (Exception)
+        {
+            ok = false;
+        }
+
+        // 先关掉回调通道，再写最终状态；顺序反了就会被迟到的 100% 覆盖。
+        _poseDownloadSettled = true;
+        PoseDownloading = false;
+        _poseDownloadStatus = ok
+            ? "姿态模型已下载，可以开启姿态优先。"
+            : "下载失败，请检查网络后重试（不影响其它功能）。";
+        Raise(nameof(PoseModelStatus), nameof(PoseSummary), nameof(PoseModeToggleEnabled));
+    }
+
+    // ---- 自定义位置手势恢复 ----
+
+    public bool EnableGestureRestore
+    {
+        get => Settings.EnableGestureRestore;
+        set
+        {
+            Settings.EnableGestureRestore = value;
+            _service?.ApplyGestureRestore();
+            Save(nameof(GestureSummary));
+        }
+    }
+
+    public int GestureRestoreMode
+    {
+        get => Settings.GestureRestoreMode;
+        set
+        {
+            Settings.GestureRestoreMode = Math.Clamp(value, 0, 1);
+            _service?.ApplyGestureRestore();
+            Save(nameof(GestureSummary), nameof(GestureHoldVisible), nameof(GestureClickVisible));
+        }
+    }
+
+    public bool GestureHoldVisible => Settings.GestureRestoreMode == 1;
+    public bool GestureClickVisible => Settings.GestureRestoreMode == 0;
+
+    public double GestureClickCount
+    {
+        get => Settings.GestureClickCount;
+        set
+        {
+            Settings.GestureClickCount = (int)Math.Round(Math.Clamp(value, 2, 20));
+            _service?.ApplyGestureRestore();
+            Save(nameof(GestureClickCountText), nameof(GestureSummary));
+        }
+    }
+
+    public string GestureClickCountText => $"{Settings.GestureClickCount} 次";
+
+    public double GestureClickWindow
+    {
+        get => Settings.GestureClickWindow;
+        set
+        {
+            Settings.GestureClickWindow = Math.Clamp(value, 0.2, 30);
+            _service?.ApplyGestureRestore();
+            Save(nameof(GestureClickWindowText), nameof(GestureSummary));
+        }
+    }
+
+    public string GestureClickWindowText => $"{Settings.GestureClickWindow:F1} 秒";
+
+    public double GestureHoldSeconds
+    {
+        get => Settings.GestureHoldSeconds;
+        set
+        {
+            Settings.GestureHoldSeconds = Math.Clamp(value, 0.1, 30);
+            _service?.ApplyGestureRestore();
+            Save(nameof(GestureHoldSecondsText), nameof(GestureSummary));
+        }
+    }
+
+    public string GestureHoldSecondsText => $"{Settings.GestureHoldSeconds:F1} 秒";
+
+    public string GestureSummary
+    {
+        get
+        {
+            if (!Settings.EnableGestureRestore)
+            {
+                return "关闭：悬浮窗隐藏后只能用快捷键、设置页或 URL / 自动化叫回。";
+            }
+
+            var action = Settings.GestureRestoreMode == 1
+                ? $"长按 {Settings.GestureHoldSeconds:F1} 秒"
+                : $"{Settings.GestureClickWindow:F1} 秒内连击 {Settings.GestureClickCount} 次";
+            return $"已开启：悬浮窗隐藏后，在屏幕坐标 ({Settings.GestureRegionLeft},{Settings.GestureRegionTop})" +
+                   $" 到 ({Settings.GestureRegionRight},{Settings.GestureRegionBottom}) 的区域里{action}，即可叫回悬浮窗。" +
+                   "仅在悬浮窗隐藏时生效，平时点击不影响正常操作。";
+        }
+    }
+
+    public double GestureRegionLeft
+    {
+        get => Settings.GestureRegionLeft;
+        set { Settings.GestureRegionLeft = (int)Math.Round(value); _service?.ApplyGestureRestore(); Save(nameof(GestureSummary), nameof(GestureRegionText)); }
+    }
+
+    public double GestureRegionTop
+    {
+        get => Settings.GestureRegionTop;
+        set { Settings.GestureRegionTop = (int)Math.Round(value); _service?.ApplyGestureRestore(); Save(nameof(GestureSummary), nameof(GestureRegionText)); }
+    }
+
+    public double GestureRegionRight
+    {
+        get => Settings.GestureRegionRight;
+        set { Settings.GestureRegionRight = (int)Math.Round(value); _service?.ApplyGestureRestore(); Save(nameof(GestureSummary), nameof(GestureRegionText)); }
+    }
+
+    public double GestureRegionBottom
+    {
+        get => Settings.GestureRegionBottom;
+        set { Settings.GestureRegionBottom = (int)Math.Round(value); _service?.ApplyGestureRestore(); Save(nameof(GestureSummary), nameof(GestureRegionText)); }
+    }
+
+    public string GestureRegionText =>
+        $"({Settings.GestureRegionLeft}, {Settings.GestureRegionTop}) → ({Settings.GestureRegionRight}, {Settings.GestureRegionBottom})";
+
+    // TextBox 绑定用的字符串桥接，解析失败时保留原值，不打断输入。
+    public string GestureLeftText
+    {
+        get => Settings.GestureRegionLeft.ToString();
+        set { if (int.TryParse(value, out var v)) GestureRegionLeft = v; else Raise(nameof(GestureLeftText)); }
+    }
+
+    public string GestureTopText
+    {
+        get => Settings.GestureRegionTop.ToString();
+        set { if (int.TryParse(value, out var v)) GestureRegionTop = v; else Raise(nameof(GestureTopText)); }
+    }
+
+    public string GestureRightText
+    {
+        get => Settings.GestureRegionRight.ToString();
+        set { if (int.TryParse(value, out var v)) GestureRegionRight = v; else Raise(nameof(GestureRightText)); }
+    }
+
+    public string GestureBottomText
+    {
+        get => Settings.GestureRegionBottom.ToString();
+        set { if (int.TryParse(value, out var v)) GestureRegionBottom = v; else Raise(nameof(GestureBottomText)); }
+    }
+
+    private ScreenRegionPicker? _regionPicker;
+    private int _regionPickStep;
+    private int _pickX, _pickY;
+    private string _regionPickHint = string.Empty;
+
+    /// <summary>拾取提示：告诉用户现在该点哪里、怎么取消。</summary>
+    public string RegionPickHint
+    {
+        get => _regionPickHint;
+        private set { _regionPickHint = value; Raise(nameof(RegionPickHint)); }
+    }
+
+    public bool RegionPicking => _regionPicker is not null;
+
+    public string RegionPickButtonText => RegionPicking ? "拾取中…（右键 / Esc 取消）" : "点击选取恢复区域";
+
+    /// <summary>点按钮进入拾取；到屏幕上点两下，自动写成区域矩形。</summary>
+    private void OnPickRegion(object? sender, RoutedEventArgs e)
+    {
+        if (RegionPicking)
+        {
+            CancelRegionPick();
+            return;
+        }
+
+        if (!OperatingSystem.IsWindows())
+        {
+            RegionPickHint = "点击拾取仅支持 Windows，请手动填写坐标。";
+            return;
+        }
+
+        _regionPickStep = 0;
+        RegionPickHint = "第 1 次点击：请在屏幕上点区域的一角（通常是左上）。右键或 Esc 取消。";
+        Raise(nameof(RegionPickButtonText));
+        try
+        {
+            _regionPicker = new ScreenRegionPicker(OnRegionPointCaptured, OnRegionPickCancelled);
+        }
+        catch (Exception)
+        {
+            _regionPicker = null;
+            RegionPickHint = "无法启动鼠标拾取，请手动填写坐标。";
+            Raise(nameof(RegionPickButtonText));
+        }
+    }
+
+    /// <summary>钩子线程回调，先切回 UI 线程再改设置。</summary>
+    private void OnRegionPointCaptured(int x, int y)
+    {
+        Dispatcher.UIThread.Post(() =>
+        {
+            if (_regionPickStep == 0)
+            {
+                _pickX = x;
+                _pickY = y;
+                _regionPickStep = 1;
+                RegionPickHint = $"已记下 ({x}, {y})。第 2 次点击：请点区域的另一角（通常是右下）。";
+                return;
+            }
+
+            Settings.GestureRegionLeft = Math.Min(_pickX, x);
+            Settings.GestureRegionTop = Math.Min(_pickY, y);
+            Settings.GestureRegionRight = Math.Max(_pickX, x);
+            Settings.GestureRegionBottom = Math.Max(_pickY, y);
+            _service?.ApplyGestureRestore();
+            Save(nameof(GestureSummary), nameof(GestureRegionText), nameof(GestureLeftText),
+                nameof(GestureTopText), nameof(GestureRightText), nameof(GestureBottomText));
+            RegionPickHint = $"已录入区域：{GestureRegionText}";
+            StopRegionPick();
+        });
+    }
+
+    private void OnRegionPickCancelled() =>
+        Dispatcher.UIThread.Post(CancelRegionPick);
+
+    private void CancelRegionPick()
+    {
+        StopRegionPick();
+        RegionPickHint = "已取消拾取，区域坐标未改动。";
+    }
+
+    private void StopRegionPick()
+    {
+        _regionPicker?.Dispose();
+        _regionPicker = null;
+        Raise(nameof(RegionPickButtonText));
+    }
+
+    #endregion
+
 
     /// <summary>当前实际生效的保存目录，界面上直接显示出来。</summary>
     public string PhotoSaveDirectorySummary =>
@@ -1807,7 +2375,10 @@ public partial class PickerSettingsPage : SettingsPageBase, INotifyPropertyChang
             }
 
             PhotoSaveDirectory = path;
-            PhotoDirBox.Text = path;
+            if (PhotoDirBox is not null)
+            {
+                PhotoDirBox.Text = path;
+            }
         }
         catch (Exception)
         {
@@ -1857,6 +2428,13 @@ public partial class PickerSettingsPage : SettingsPageBase, INotifyPropertyChang
     public Bitmap? Preview => _lastShot?.Annotated;
 
     public bool HasPreview => _lastShot?.Annotated is not null;
+    /// <summary>试拍时是否显示识别到的姿态（动作）信息。</summary>
+    public bool TrialShowPoseInfo
+    {
+        get => Settings.TrialShowPoseInfo;
+        set { Settings.TrialShowPoseInfo = value; Save(); }
+    }
+
 
     /// <summary>预览图按 MaxHeight=420 / MaxWidth=620 等比缩放后的尺寸。</summary>
     private double PreviewScale => _lastShot is null
@@ -1950,7 +2528,7 @@ public partial class PickerSettingsPage : SettingsPageBase, INotifyPropertyChang
 
         // 把和设置有关的那几个绑定全部重读一遍。
         // 界面是按 PropertyChanged 重读的，所以这里只要喊一声，控件就会自己回去取值。
-        Raise(nameof(AnimationStyleIndex), nameof(AnimationSummary),
+        Raise(nameof(AnimationStyleIndex), nameof(AnimationSummary), nameof(HeroAnimationState),
             nameof(IsScrollStyle), nameof(IsCsgoStyle), nameof(IsSlotStyle), nameof(IsWheelStyle),
             nameof(ScrollDuration), nameof(ScrollDurationText),
             nameof(CsgoDuration), nameof(CsgoDurationText),
@@ -1986,6 +2564,60 @@ public partial class PickerSettingsPage : SettingsPageBase, INotifyPropertyChang
         }
 
         base.OnDetachedFromVisualTree(e);
+    }
+
+    /// <summary>从程序集版本读取插件版本，避免关于页与包版本脱节。</summary>
+    public string PluginVersion { get; } =
+        typeof(PickerSettingsPage).Assembly.GetName().Version is { } v
+            ? $"{v.Major}.{v.Minor}.{v.Build}.{v.Revision}"
+            : "4.0.3.4";
+
+    /// <summary>设置页与关于页显示插件自带的 icon.png，与 ClassIsland 插件列表保持一致。</summary>
+    public Bitmap? PluginIcon { get; } = LoadPluginIcon();
+
+    private static Bitmap? LoadPluginIcon()
+    {
+        try
+        {
+            var path = Path.Combine(PickerHostService.PluginDirectory, "icon.png");
+            if (!File.Exists(path))
+            {
+                return null;
+            }
+
+            using var stream = File.OpenRead(path);
+            return new Bitmap(stream);
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
+    private void OnNavClick(object? sender, RoutedEventArgs e)
+    {
+        if (sender is not Button button || button.Tag is not string raw ||
+            !int.TryParse(raw, out var index))
+        {
+            return;
+        }
+
+        var tabs = SettingsTabs ?? this.FindControl<Carousel>("SettingsTabs");
+        if (tabs is null || index >= tabs.Items.Count)
+        {
+            return;
+        }
+
+        tabs.SelectedIndex = index;
+        var nav = NavList ?? this.FindControl<StackPanel>("NavList") ?? button.Parent as Panel;
+        if (nav is not null)
+        {
+            var i = 0;
+            foreach (var child in nav.Children.OfType<Button>())
+            {
+                child.Classes.Set("nav-active", i++ == index);
+            }
+        }
     }
 
     private void Raise(params string[] names)

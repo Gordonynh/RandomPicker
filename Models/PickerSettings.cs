@@ -611,6 +611,102 @@ public class PickerSettings
 
     #endregion
 
+    #region 4.0.2.5 新增功能（记录清理 / 姿态 / 全屏可见 / 手势恢复）
+
+    /// <summary>
+    /// 是否开启抽选记录自动清理。默认关——老用户的历史不会被无声无息删掉，
+    /// 想用时在设置页打开，之后的抽选、插件启动和设置改动都会按规则清理。
+    /// </summary>
+    public bool AutoCleanupHistory { get; set; }
+
+    /// <summary>
+    /// 自动清理方式：0=按时间（保留最近 N 天），1=按占用空间（保留最近 M MB），
+    /// 2=两者都要（任一条件命中就删掉那条）。
+    /// </summary>
+    public int HistoryCleanupMode { get; set; }
+
+    /// <summary>按时间清理时保留最近多少天（1 ~ 3650，默认 30）。</summary>
+    public int HistoryKeepDays { get; set; } = 30;
+
+    /// <summary>
+    /// 按占用空间清理时保留记录内容多大（MB，0.1 ~ 100，默认 5）。
+    /// 只统计「抽选记录.json」里的记录条目，不碰照片文件。
+    /// </summary>
+    public double HistoryKeepSizeMb { get; set; } = 5.0;
+
+    #region 姿态优先抽取（拍照模式）
+
+    /// <summary>是否启用姿态识别。开启后第一次拍照会按需下载模型（约 13 MB）。</summary>
+    public bool EnablePosePriority { get; set; }
+
+    /// <summary>优先抽「趴桌/睡觉」的人。</summary>
+    public bool PosePreferSleeping { get; set; } = true;
+
+    /// <summary>优先抽「低头」的人。</summary>
+    public bool PosePreferHeadDown { get; set; } = true;
+
+    /// <summary>优先抽「躲藏/被遮挡」的人。教室坐姿有桌椅遮挡属常态，默认关闭以免干扰。</summary>
+    public bool PosePreferHiding { get; set; }
+
+    /// <summary>姿态检测置信度阈值，低于此值的人不参与姿态判定。</summary>
+    public double PoseConfidence { get; set; } = 0.5;
+
+    /// <summary>关键点置信度阈值，低于此值的点视为不可见。
+    /// 调低能让更多关键点算「看得见」，减少正常坐姿被误判成遮挡；调高则更严格。</summary>
+    public double PoseKeyPointConfidence { get; set; } = 0.30;
+
+    /// <summary>姿态模型是否已下载（供设置页显示状态，不用它判断存在）。</summary>
+    public bool PoseModelDownloaded { get; set; }
+
+    /// <summary>「试拍一次」时是否显示识别到的姿态（动作）信息。只影响试拍结果展示，不改变抽人逻辑。</summary>
+    public bool TrialShowPoseInfo { get; set; }
+
+    #endregion
+
+    #region 全屏窗口置顶
+
+    /// <summary>
+    /// 全屏视频播放时保持悬浮窗可见。开启后前台出现全屏独占窗口时加快置顶重申。
+    /// 默认开——这是修复项，但留个开关给特殊场景回退。
+    /// </summary>
+    public bool FullscreenKeepVisible { get; set; } = true;
+
+    #endregion
+
+    #region 悬浮窗隐藏后自定义恢复
+
+    /// <summary>是否启用「自定义位置手势恢复悬浮窗」。</summary>
+    public bool EnableGestureRestore { get; set; }
+
+    /// <summary>恢复区域左边界，屏幕像素坐标（物理像素）。</summary>
+    public int GestureRegionLeft { get; set; }
+
+    /// <summary>恢复区域上边界。</summary>
+    public int GestureRegionTop { get; set; }
+
+    /// <summary>恢复区域右边界。</summary>
+    public int GestureRegionRight { get; set; } = 200;
+
+    /// <summary>恢复区域下边界。</summary>
+    public int GestureRegionBottom { get; set; } = 200;
+
+    /// <summary>恢复方式：0=连击 N 次，1=长按 N 秒。</summary>
+    public int GestureRestoreMode { get; set; }
+
+    /// <summary>连击次数（连击模式）。</summary>
+    public int GestureClickCount { get; set; } = 3;
+
+    /// <summary>连击判定窗口（秒）。</summary>
+    public double GestureClickWindow { get; set; } = 2.0;
+
+    /// <summary>长按时长（秒）。</summary>
+    public double GestureHoldSeconds { get; set; } = 1.0;
+
+    #endregion
+
+
+    #endregion
+
     #region 读写
 
     private static readonly JsonSerializerOptions JsonOptions = new()

@@ -272,6 +272,12 @@ internal sealed class FaceModel : IDisposable
     /// 去插件目录找所有依赖，把本该用宿主那份的 Avalonia 之类也一起拖下水），
     /// 而原生库的默认解析恰恰依赖 deps.json。所以这里直接按绝对路径挂一个解析器。
     /// </remarks>
+    /// <summary>
+    /// 供其它 ONNX 使用者（姿态模型）调用的幂等包装：原生库解析钩子全局只挂一次。
+    /// </summary>
+    public static void EnsureNativeResolvableSafe(string pluginDirectory) =>
+        EnsureNativeResolvable(pluginDirectory);
+
     private static void EnsureNativeResolvable(string pluginDirectory)
     {
         lock (HookGate)
