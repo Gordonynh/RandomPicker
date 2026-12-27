@@ -78,7 +78,7 @@ public sealed class PickerSpeechService : IDisposable
         _thread = new Thread(Run)
         {
             IsBackground = true,
-            Name = "RandomPicker.Speech"
+            Name = "随机抽选.Speech"
         };
         try
         {

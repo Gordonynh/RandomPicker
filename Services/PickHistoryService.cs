@@ -101,6 +101,7 @@ public sealed class PickHistoryService
         lock (_gate)
         {
             _records.Insert(0, record);
+            ApplyAutoCleanupLocked(settings);
             Trim(settings.MaxPickHistory);
             SaveLocked();
         }
@@ -150,6 +151,92 @@ public sealed class PickHistoryService
         "automation" => "自动化",
         _ => string.IsNullOrWhiteSpace(origin) ? "未知" : origin
     };
+
+    /// <summary>
+    /// 按设置清理旧记录。抽选写入、插件启动、设置页改动后都会调用；
+    /// 返回清掉的条数，0 表示没动（开关没开或没有过期记录）。
+    /// </summary>
+    public int ApplyAutoCleanup(PickerSettings settings)
+    {
+        int removed;
+        lock (_gate)
+        {
+            removed = ApplyAutoCleanupLocked(settings);
+            if (removed > 0)
+            {
+                SaveLocked();
+            }
+        }
+
+        if (removed > 0)
+        {
+            Changed?.Invoke(this, EventArgs.Empty);
+        }
+
+        return removed;
+    }
+
+    /// <summary>调用方必须持有 <see cref="_gate"/>。</summary>
+    private int ApplyAutoCleanupLocked(PickerSettings settings)
+    {
+        if (!settings.AutoCleanupHistory)
+        {
+            return 0;
+        }
+
+        var mode = Math.Clamp(settings.HistoryCleanupMode, 0, 2);
+        // 天数写 0 表示这条规则不生效，别把 dt=0 当成「只留 1 天」误删。
+        var byTime = (mode is 0 or 2) && settings.HistoryKeepDays > 0;
+        var bySize = mode is 1 or 2;
+        if (!byTime && !bySize)
+        {
+            return 0;
+        }
+
+        var original = _records.Count;
+        if (byTime)
+        {
+            var days = Math.Clamp(settings.HistoryKeepDays, 1, 3650);
+            var cutoff = DateTime.Now.AddDays(-days);
+            _records = _records.Where(r => !IsExpired(r, cutoff)).ToList();
+        }
+
+        if (bySize)
+        {
+            var sizeMb = double.IsFinite(settings.HistoryKeepSizeMb)
+                ? Math.Clamp(settings.HistoryKeepSizeMb, 0.1, 100)
+                : 5.0;
+            TrimBySize((long)(sizeMb * 1024 * 1024));
+        }
+
+        return original - _records.Count;
+    }
+
+    /// <summary>时间解析不了的记录保守保留——宁可多留一条，也不误删。</summary>
+    private static bool IsExpired(PickRecord record, DateTime cutoff) =>
+        DateTime.TryParseExact(record.Time, "yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture,
+            DateTimeStyles.None, out var time) && time < cutoff;
+
+    /// <summary>从最新往旧数，累计到上限就丢掉更旧的；记录本身就是最新在前。</summary>
+    private void TrimBySize(long maxBytes)
+    {
+        long total = 0;
+        var keep = new List<PickRecord>(_records.Count);
+        foreach (var record in _records)
+        {
+            var bytes = Encoding.UTF8.GetByteCount(JsonSerializer.Serialize(record, JsonOptions));
+            // 单条就超限时仍保留最新那一条，免得记录表被清空成 0 条。
+            if (keep.Count > 0 && total + bytes > maxBytes)
+            {
+                break;
+            }
+
+            keep.Add(record);
+            total += bytes;
+        }
+
+        _records = keep;
+    }
 
     /// <summary>裁到上限，超出部分丢掉最旧的。</summary>
     private void Trim(int requested)

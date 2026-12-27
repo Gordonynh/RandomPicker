@@ -8,7 +8,7 @@ namespace ClassIsland.PluginShared;
 /// </summary>
 /// <remarks>
 /// <b>要解决的问题：</b>课后自动复原的全屏倒计时、值日的整屏提醒，
-/// 和随机抽选的悬浮钮都在用定时器反复调 <c>SetWindowPos(HWND_TOPMOST)</c> 把自己顶回去。
+/// 和 随机抽选 的悬浮钮都在用定时器反复调 <c>SetWindowPos(HWND_TOPMOST)</c> 把自己顶回去。
 /// 谁的定时器刚跳过谁就在上面，于是互相抢，画面闪；更糟的是悬浮钮一旦压在倒计时上面，
 /// <b>点屏幕想取消，点到的是「抽一个人」</b>。
 /// <para/>

@@ -53,7 +53,7 @@ internal static class AlescoCameraSignal
             var thread = new Thread(() => Run(stop))
             {
                 IsBackground = true,
-                Name = "RandomPicker.AlescoCameraSignal"
+                Name = "随机抽选.AlescoCameraSignal"
             };
 
             _stop = stop;
